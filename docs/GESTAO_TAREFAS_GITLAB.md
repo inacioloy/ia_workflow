@@ -59,7 +59,7 @@ O token precisa ter permissão `api` (ou `write_repository` + `write_issues`).
 ### 3.1 Sintaxe
 
 ```bash
-iaw create (--task | --issue) [--demanda] [--title <título>] [--project-id <path>] [--recording]
+iaw create (--task | --issue) [--demanda] [--title <título>] [--project-id <path>] [--recording] [--shot-interval <s>] [--monitor <n>]
 ```
 
 | Opção | Descrição |
@@ -70,6 +70,8 @@ iaw create (--task | --issue) [--demanda] [--title <título>] [--project-id <pat
 | `--title <t>` | Título do work item. Se omitido, o `iaw` **pergunta** o título. |
 | `--project-id <path>` | Sobrescreve o projeto padrão (ex.: `cosinf/suap`). |
 | `--recording`, `--record` | Grava janelas ativas + screenshots da tela. Encerre com `iaw finish-task`. |
+| `--shot-interval <s>` | Intervalo em segundos entre screenshots (padrão: config `recording_shot_interval`). |
+| `--monitor <n>` | Monitor a capturar: `0` = todos (padrão), `1` = primário, `2` = segundo, ... |
 
 O work item é criado com **assignee = seu usuário** (o usuário autenticado do
 token) e já recebe o **label do mês atual**.
@@ -108,7 +110,8 @@ Com `--recording`, o `iaw` cria o work item **e já inicia um processo em segund
 plano** que registra:
 
 - o **título da janela ativa** (com timestamp) num log local;
-- **screenshots periódicos** da tela inteira (todos os monitores).
+- **screenshots periódicos** da tela (todos os monitores ou apenas um,
+  configurável em `recording_monitor`/`--monitor`).
 
 Os artefatos ficam **fora do repositório**, em
 `~/.config/ia_workflow/recording/<id>/` (screenshots em `shots/`).
@@ -135,6 +138,22 @@ iaw config set recording_shot_interval 30
 iaw create --task --title "..." --recording --shot-interval 60
 ```
 
+Com **dois ou mais monitores estendidos**, por padrão o screenshot sai com a
+imagem de **todos os monitores juntos**. Para capturar **só um monitor**, use a
+config `recording_monitor` (padrão **0** = todos) ou a flag `--monitor`:
+
+```bash
+# 0 = todos os monitores (padrão) | 1 = monitor primário | 2 = segundo | ...
+iaw config set recording_monitor 1
+
+# Ou só nesta criação
+iaw create --task --title "..." --recording --monitor 2
+```
+
+> A numeração segue a do `mss`: o monitor **primário** é o `1`, o **segundo** é
+> o `2`, e assim por diante (vale para Windows nativo, WSL e Linux). Se pedir um
+> índice que não existe, o gravador cai de volta para a tela completa (`0`).
+
 ```bash
 # 1. Cria a task e começa a gravar (janelas + screenshots)
 iaw create --task --title "Enviar RIT com atividades do mês" --recording
@@ -148,14 +167,17 @@ iaw finish-task
 O `iaw finish-task` detecta a gravação ativa e, em sequência:
 
 1. **Para a gravação** e mostra o histórico de janelas registradas;
-2. **Sugere um resumo curto e impessoal** (estilo "Foi feito X. Foi implementado
+2. **Sugere um título curto** para a task (e pergunta se aceita — Enter mantém o
+   título atual);
+3. **Sugere um resumo curto e impessoal** (estilo "Foi feito X. Foi implementado
    Y. Foi encaminhado Z.") — com screenshots, o resumo é gerado por visão
    (Gemini/`agy`, modelo rápido configurável em `recording_summary_model`);
-3. **Pergunta se aceita o resumo** (y = inclui direto; n = digita manual);
-4. **Pergunta se quer anexar prints** à task (até **5** screenshots);
-5. **Atualiza e fecha o work item** no GitLab com: descrição = resumo (+ anexos),
-   **assignee = você**, **data de fechamento** e **label do mês**;
-6. **Remove os artefatos** da gravação (screenshots/logs) após fechar a task.
+4. **Pergunta se aceita o resumo** (y = inclui direto; n = digita manual);
+5. **Pergunta se quer anexar prints** à task (até **5** screenshots);
+6. **Atualiza e fecha o work item** no GitLab com: título (se aceito), descrição
+   = resumo (+ anexos), **assignee = você**, **data de fechamento** e **label do
+   mês**;
+7. **Remove os artefatos** da gravação (screenshots/logs) após fechar a task.
 
 > O processo de gravação roda em background e é encerrado automaticamente pelo
 > `finish-task`. Se precisar cancelar sem fechar, apague a pasta

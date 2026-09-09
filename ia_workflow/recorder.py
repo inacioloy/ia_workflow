@@ -3,7 +3,8 @@
 Enquanto o usuário trabalha, um processo em segundo plano registra:
 
 - o **título da janela ativa** (com timestamp) num arquivo de log;
-- **screenshots periódicos** da tela (todos os monitores).
+- **screenshots periódicos** da tela (todos os monitores ou apenas um,
+  configurável via ``recording_monitor``/``--monitor``).
 
 A captura é adaptada ao ambiente:
 
@@ -206,13 +207,28 @@ def get_active_window_title() -> str:
     return ""
 
 
-def _wsl_capture(shots_dir: Path, name: str) -> str | None:
-    """Captura a tela do **Windows** (todos os monitores) via PowerShell no WSL."""
+def _wsl_capture(shots_dir: Path, name: str, monitor: int = 0) -> str | None:
+    """Captura a tela do **Windows** via PowerShell no WSL.
+
+    ``monitor=0`` captura a tela virtual (todos os monitores); ``monitor>=1``
+    captura apenas o monitor correspondente (1 = primário, 2 = segundo, ...).
+    """
+    if monitor <= 0:
+        bounds_script = (
+            '$b = [System.Windows.Forms.SystemInformation]::VirtualScreen\n'
+            'if ($b.Width -le 0 -or $b.Height -le 0) { exit 1 }\n'
+        )
+    else:
+        bounds_script = (
+            f'$screens = [System.Windows.Forms.Screen]::AllScreens\n'
+            f'$idx = {monitor - 1}\n'
+            f'if ($idx -ge $screens.Count) {{ exit 2 }}\n'
+            f'$b = $screens[$idx].Bounds\n'
+        )
     script = (
         'Add-Type -AssemblyName System.Drawing\n'
         'Add-Type -AssemblyName System.Windows.Forms\n'
-        '$b = [System.Windows.Forms.SystemInformation]::VirtualScreen\n'
-        'if ($b.Width -le 0 -or $b.Height -le 0) { exit 1 }\n'
+        + bounds_script +
         '$bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height\n'
         '$g = [System.Drawing.Graphics]::FromImage($bmp)\n'
         '$g.CopyFromScreen($b.X, $b.Y, 0, 0, $bmp.Size)\n'
@@ -251,18 +267,21 @@ def _wsl_capture(shots_dir: Path, name: str) -> str | None:
         return str(out)
 
 
-def capture_screenshot(shots_dir: Path, name: str) -> str | None:
-    """Captura a tela inteira (todos os monitores) e salva em ``shots_dir``.
+def capture_screenshot(shots_dir: Path, name: str, monitor: int = 0) -> str | None:
+    """Captura a tela e salva em ``shots_dir``.
+
+    ``monitor=0`` captura a tela virtual (todos os monitores); ``monitor>=1``
+    captura apenas o monitor correspondente (1 = primário, 2 = segundo, ...).
 
     No WSL, captura a tela do **Windows** via PowerShell (interop). Fora do
-    WSL, usa ``mss`` (monitor 0 → tela virtual). Com Pillow disponível, diminui
-    e salva JPEG; sem Pillow, salva PNG.
+    WSL, usa ``mss``. Com Pillow disponível, diminui e salva JPEG; sem Pillow,
+    salva PNG.
 
     Retorna o caminho do arquivo salvo, ou ``None`` se a captura falhar (o
     gravador continua funcionando só com os títulos de janela).
     """
     if _is_wsl():
-        return _wsl_capture(shots_dir, name)
+        return _wsl_capture(shots_dir, name, monitor)
     try:
         import mss
     except ImportError:
@@ -271,8 +290,13 @@ def capture_screenshot(shots_dir: Path, name: str) -> str | None:
         # ``MSS`` é o nome em mss>=10; ``mss.mss`` é o fallback para mss<10.
         screenshot_cls = getattr(mss, "MSS", mss.mss)
         with screenshot_cls() as sct:
-            monitor = sct.monitors[0]  # tela virtual (todos os monitores)
-            shot = sct.grab(monitor)
+            # mss: índice 0 = tela virtual (todos os monitores); 1 = primário,
+            # 2 = segundo, ... Se o índice pedido não existir, cai no virtual.
+            if monitor > 0 and monitor < len(sct.monitors):
+                mon = sct.monitors[monitor]
+            else:
+                mon = sct.monitors[0]
+            shot = sct.grab(mon)
             try:
                 from PIL import Image
 
@@ -283,7 +307,9 @@ def capture_screenshot(shots_dir: Path, name: str) -> str | None:
                 return str(out)
             except ImportError:
                 pass
-            return sct.shot(mon=-1, output=str(shots_dir / name))
+            # Sem Pillow: ``-1`` = todos os monitores; ``monitor>=1`` = monitor único.
+            mon_index = monitor if monitor > 0 and monitor < len(sct.monitors) else -1
+            return sct.shot(mon=mon_index, output=str(shots_dir / name))
     except Exception:  # noqa: BLE001 — sem tela/display não pode travar a gravação
         return None
 
@@ -354,8 +380,13 @@ def start_recording(
     title: str,
     interval: float = DEFAULT_INTERVAL,
     shot_interval: float = DEFAULT_SHOT_INTERVAL,
+    monitor: int = 0,
 ) -> dict[str, Any]:
-    """Cria a sessão de gravação e inicia o processo em segundo plano."""
+    """Cria a sessão de gravação e inicia o processo em segundo plano.
+
+    ``monitor`` segue a convenção do ``mss``: ``0`` = tela virtual (todos os
+    monitores); ``1`` = monitor primário; ``2`` = segundo monitor; etc.
+    """
     if load_session() is not None:
         raise RuntimeError(
             "Já existe uma gravação ativa. Encerre com `iaw finish-task` antes de iniciar outra."
@@ -386,6 +417,7 @@ def start_recording(
         "shots_dir": str(shots_dir),
         "interval": interval,
         "shot_interval": shot_interval,
+        "monitor": monitor,
     }
     SESSION_FILE.write_text(
         json.dumps(session, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -419,6 +451,7 @@ def start_recording(
                 str(session_dir),
                 str(interval),
                 str(shot_interval),
+                str(monitor),
             ],
             **kwargs,
         )
@@ -452,6 +485,7 @@ def record_loop(
     session_dir: Path,
     interval: float,
     shot_interval: float = DEFAULT_SHOT_INTERVAL,
+    monitor: int = 0,
 ) -> None:
     """Loop de gravação executado em subprocesso."""
     session_dir = Path(session_dir)
@@ -480,14 +514,15 @@ def record_loop(
                     f.write(f"[{ts}] {title}\n")
                 last_title = title
 
-            # Screenshot periódico (todos os monitores), independente da mudança
-            # de janela — captura leituras/atividades dentro da mesma janela. Os
-            # arquivos ficam em shots/ e são listados por ``list_screenshots``.
+            # Screenshot periódico, independente da mudança de janela — captura
+            # leituras/atividades dentro da mesma janela. Os arquivos ficam em
+            # shots/ e são listados por ``list_screenshots``. ``monitor=0``
+            # captura todos os monitores; ``monitor>=1`` apenas um monitor.
             now = time.time()
             if shot_interval > 0 and now - last_shot >= shot_interval:
                 last_shot = now
                 shot_index += 1
-                capture_screenshot(shots_dir, f"{shot_index:04d}.png")
+                capture_screenshot(shots_dir, f"{shot_index:04d}.png", monitor)
 
             if stop_path.exists():
                 break
@@ -498,16 +533,18 @@ def record_loop(
 
 def main() -> None:
     """Ponto de entrada do subprocesso: ``python -m ia_workflow.recorder``."""
-    if len(sys.argv) not in (3, 4):
+    if len(sys.argv) not in (3, 4, 5):
         print(
-            "uso: python -m ia_workflow.recorder <session_dir> <intervalo> [shot_interval]",
+            "uso: python -m ia_workflow.recorder <session_dir> <intervalo> "
+            "[shot_interval] [monitor]",
             file=sys.stderr,
         )
         sys.exit(2)
     session_dir = Path(sys.argv[1])
     interval = float(sys.argv[2])
     shot_interval = float(sys.argv[3]) if len(sys.argv) >= 4 else DEFAULT_SHOT_INTERVAL
-    record_loop(session_dir, interval, shot_interval)
+    monitor = int(sys.argv[4]) if len(sys.argv) >= 5 else 0
+    record_loop(session_dir, interval, shot_interval, monitor)
 
 
 if __name__ == "__main__":

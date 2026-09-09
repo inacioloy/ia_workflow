@@ -239,10 +239,10 @@ iaw run --workflow bug_fix --issue-id 4512 --resume       # retoma do state.json
 a atividade no relatório mensal. Por padrão **não** abre MR; use `--create-mr`.
 
 Se houver uma **gravação ativa** (iniciada por `iaw create --recording`), o
-`finish-task` assume o fluxo de gravação: para o registro, sugere um resumo a
-partir dos **screenshots + janelas ativas** (visão via Gemini/`agy`) e **fecha a
-Task/Issue** no GitLab (título, descrição, assignee, data de fechamento e label
-do mês).
+`finish-task` assume o fluxo de gravação: para o registro, sugere um **título e
+um resumo** a partir dos **screenshots + janelas ativas** (visão via
+Gemini/`agy`) e **fecha a Task/Issue** no GitLab (título, descrição, assignee,
+data de fechamento e label do mês).
 
 Opções úteis do `finish-task`:
 
@@ -259,6 +259,14 @@ Gravação de atividades (janelas ativas + screenshots da tela):
 iaw create --task --title "Enviar RIT" --recording  # grava janelas + screenshots
 # ... trabalha normalmente ...
 iaw finish-task  # fecha a task com resumo gerado por visão (Gemini/agy)
+```
+
+Com mais de um monitor, o screenshot padrão junta todos. Para capturar só um:
+
+```bash
+iaw create --task --title "..." --recording --monitor 1  # 0 = todos, 1 = primário, 2 = segundo
+# ou fixa como padrão global:
+iaw config set recording_monitor 1
 ```
 
 > **WSL**: se o `iaw` rodar dentro do WSL, a gravação captura a tela do

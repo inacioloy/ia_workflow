@@ -386,6 +386,11 @@ def create_work_item_cmd(
         "--shot-interval",
         help="Intervalo em segundos entre screenshots (padrão: config recording_shot_interval).",
     ),
+    monitor: int = typer.Option(
+        None,
+        "--monitor",
+        help="Monitor a capturar: 0 = todos (padrão), 1 = primário, 2 = segundo, ...",
+    ),
 ) -> None:
     """Cria uma Task (--task) ou Issue (--issue) atribuída ao seu usuário."""
     if task and issue:
@@ -428,12 +433,18 @@ def create_work_item_cmd(
             if shot_interval is not None
             else float(cfg.get("recording_shot_interval", 30) or 30)
         )
+        mon = (
+            int(monitor)
+            if monitor is not None
+            else int(cfg.get("recording_monitor", 0) or 0)
+        )
         try:
             recorder.start_recording(
                 iid=getattr(item, "iid"),
                 project_id=pid,
                 title=title.strip(),
                 shot_interval=interval,
+                monitor=mon,
             )
         except RuntimeError as exc:
             console.print(f"[yellow]Aviso:[/yellow] {exc}")
@@ -610,13 +621,55 @@ def _clean_summary(text: str) -> str:
         text,
         flags=re.IGNORECASE,
     ).strip()
+    text = re.sub(r"^[#>*\-_\s]+", "", text).strip()
     if len(text) > 400:
         text = text[:400].rsplit(" ", 1)[0].rstrip(" ,;:.") + "…"
     return text
 
 
-def _suggest_summary(activity: str, shots: list[str]) -> str:
-    """Sugere um resumo curto e impessoal (visão via agy/Gemini, ou texto)."""
+def _clean_title(text: str) -> str:
+    """Limpa o título sugerido: remove prefixos markdown e limita o tamanho."""
+    text = (text or "").strip()
+    text = re.sub(
+        r"^(\*\*)?(t[ií]tulo|title)(\*\*)?\s*[:：]\s*",
+        "",
+        text,
+        flags=re.IGNORECASE,
+    ).strip()
+    text = re.sub(r"^[#>*\-_\s]+", "", text).strip()
+    text = text.strip('\"\'`')
+    if len(text) > 120:
+        text = text[:120].rsplit(" ", 1)[0].rstrip(" ,;:.") + "…"
+    return text
+
+
+def _parse_title_summary(output: str) -> tuple[str, str]:
+    """Extrai ``(título, resumo)`` de uma resposta ``TÍTULO: ... RESUMO: ...``.
+
+    Se o modelo não seguir o formato pedido, o texto inteiro é tratado como
+    resumo (e o título fica vazio, mantendo o título atual do work item).
+    """
+    text = (output or "").strip()
+    title_re = re.compile(
+        r"(?:^|\n)\s*(?:\*\*)?\s*(?:t[ií]tulo|title)\s*(?:\*\*)?\s*[:：]\s*"
+        r"(.+?)(?=\n\s*(?:\*\*)?\s*(?:resumo|summary)\s*(?:\*\*)?\s*[:：]|\Z)",
+        re.IGNORECASE | re.DOTALL,
+    )
+    summary_re = re.compile(
+        r"(?:^|\n)\s*(?:\*\*)?\s*(?:resumo|summary)\s*(?:\*\*)?\s*[:：]\s*(.+)",
+        re.IGNORECASE | re.DOTALL,
+    )
+    title = ""
+    m = title_re.search(text)
+    if m:
+        title = _clean_title(m.group(1))
+    s = summary_re.search(text)
+    summary = _clean_summary(s.group(1)) if s else _clean_summary(text)
+    return title, summary
+
+
+def _suggest_title_and_summary(activity: str, shots: list[str]) -> tuple[str, str]:
+    """Sugere ``(título, resumo)`` a partir dos screenshots (visão) ou do texto."""
     if shots:
         try:
             engine = get_engine(
@@ -626,37 +679,47 @@ def _suggest_summary(activity: str, shots: list[str]) -> str:
             )
             paths = "\n".join(f"- {p}" for p in shots)
             prompt = (
-                "Abra cada screenshot abaixo com a ferramenta view_file e escreva um "
-                "resumo IMPESSOAL e CURTO, em pt-BR, no máximo 3 frases curtas, no "
-                "estilo: 'Foi feito X. Foi implementado Y. Foi encaminhado Z.' "
+                "Abra cada screenshot abaixo com a ferramenta view_file e produza:\n"
+                "1) um TÍTULO curto (máximo 10 palavras) que resuma a tarefa realizada;\n"
+                "2) um RESUMO impessoal e curto, em pt-BR, no máximo 3 frases curtas, "
+                "no estilo 'Foi feito X. Foi implementado Y. Foi encaminhado Z.'.\n"
                 "Não use primeira pessoa ('eu', 'você'), não descreva as imagens, "
                 "não repita títulos de janela. Seja direto e objetivo.\n\n"
+                "Responda EXATAMENTE neste formato:\n"
+                "TÍTULO: <título curto>\n"
+                "RESUMO: <resumo>\n\n"
                 "Screenshots em ordem cronológica:\n"
                 f"{paths}\n\n"
                 "Janelas ativas (contexto auxiliar):\n"
                 f"{activity or '(sem registro)'}"
             )
-            console.print("[dim]Gerando resumo a partir dos screenshots (agy/Gemini)...[/dim]")
+            console.print(
+                "[dim]Gerando título e resumo a partir dos screenshots (agy/Gemini)...[/dim]"
+            )
             result = engine.generate(prompt)
             if result.success and result.output.strip():
-                return _clean_summary(result.output)
+                return _parse_title_summary(result.output)
         except Exception:  # noqa: BLE001 — falha na visão não deve travar o encerramento
             pass
 
     try:
         engine = build_engine()
         prompt = (
-            "Resuma em até 3 frases curtas, em pt-BR, de forma IMPESSOAL, o que "
-            "foi feito com base no histórico de janelas ativas abaixo. Estilo: "
-            "'Foi feito X. Foi implementado Y. Foi encaminhado Z.'\n\n"
+            "Com base no histórico de janelas ativas abaixo, produza:\n"
+            "1) um TÍTULO curto (máximo 10 palavras) para a tarefa;\n"
+            "2) um RESUMO em até 3 frases curtas, em pt-BR, de forma IMPESSOAL, "
+            "no estilo 'Foi feito X. Foi implementado Y. Foi encaminhado Z.'.\n\n"
+            "Responda EXATAMENTE neste formato:\n"
+            "TÍTULO: <título curto>\n"
+            "RESUMO: <resumo>\n\n"
             + (activity or "(sem registro de atividades)")
         )
         result = engine.generate(prompt)
         if result.success and result.output.strip():
-            return _clean_summary(result.output)
+            return _parse_title_summary(result.output)
     except Exception:  # noqa: BLE001 — motor indisponível não deve travar o encerramento
         pass
-    return ""
+    return "", ""
 
 
 def _finish_recording(session: dict) -> None:
@@ -681,9 +744,22 @@ def _finish_recording(session: dict) -> None:
                 f"[cyan]{err_log}[/cyan] — veja o conteúdo para diagnosticar."
             )
 
-    sugerido = _suggest_summary(activity, shots)
+    sugerido_titulo, sugerido = _suggest_title_and_summary(activity, shots)
 
-    # 1) Confirma o resumo (y = usa direto; n = digita manual ou deixa vazio).
+    # 1) Confirma o título (Enter = mantém o atual).
+    titulo: str | None = None
+    if sugerido_titulo:
+        console.print(f"\n[bold]Título sugerido:[/bold]\n{sugerido_titulo}")
+        if Confirm.ask("Aceita o título?", default=True):
+            titulo = sugerido_titulo
+        else:
+            manual = Prompt.ask("Título (Enter para manter o atual)", default="").strip()
+            titulo = manual or None
+    else:
+        manual = Prompt.ask("Título (Enter para manter o atual)", default="").strip()
+        titulo = manual or None
+
+    # 2) Confirma o resumo (y = usa direto; n = digita manual ou deixa vazio).
     if sugerido:
         console.print(f"\n[bold]Resumo sugerido:[/bold]\n{sugerido}")
         if Confirm.ask("Aceita o resumo?", default=True):
@@ -693,7 +769,7 @@ def _finish_recording(session: dict) -> None:
     else:
         resumo = Prompt.ask("Resumo do que foi feito (ou Enter para deixar vazio)", default="").strip()
 
-    # 2) Anexos (até 5 screenshots).
+    # 3) Anexos (até 5 screenshots).
     attachments: list[str] = []
     if shots:
         if Confirm.ask("Deseja anexar prints à task? (até 5)", default=False):
@@ -703,6 +779,7 @@ def _finish_recording(session: dict) -> None:
         item = work_items.finish_work_item(
             project_id=session["project_id"],
             iid=session["iid"],
+            title=titulo,
             description=resumo or None,
             attachments=attachments or None,
             close=True,
@@ -711,7 +788,7 @@ def _finish_recording(session: dict) -> None:
         console.print(f"[red]Erro:[/red] {exc}")
         raise typer.Exit(code=1) from exc
 
-    # 3) Remove os artefatos da gravação (screenshots/logs/sessão).
+    # 4) Remove os artefatos da gravação (screenshots/logs/sessão).
     recorder.clear_session(session)
     console.print(
         f"\n[bold green]✓ Tarefa encerrada.[/bold green] "

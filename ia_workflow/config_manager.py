@@ -42,6 +42,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # Gravação de atividades (iaw create --recording).
     "recording_shot_interval": 30,  # segundos entre screenshots
     "recording_summary_model": "gemini-3.8-flash-high",  # modelo rápido p/ resumo por visão
+    "recording_monitor": 0,  # 0 = todos os monitores; 1 = primário; 2 = segundo; ...
 }
 
 
