@@ -41,6 +41,7 @@ iaw create --task --demanda --title "Nova tela de relatórios"  # demanda
 iaw create --issue --title "Erro 500 ao salvar boletim"   # erro (bug)
 iaw create --task --title "Enviar RIT" --recording  # grava janelas + screenshots
 iaw relatorio tasks SET/2026   # tasks/issues fechadas do mês (com categoria)
+iaw relatorio tasks SET/2026 --pgd  # texto puro p/ colar em text area (título - link)
 
 iaw run --workflow bug_fix --issue-id 4512   # orquestra a IA (indicando a tarefa)
 iaw run --workflow bug_fix --issue-id 4512 --log   # idem, com log de execução da IA

@@ -208,7 +208,7 @@ o status (`fechado`/`execução`) e o link.
 ### 4.1 Sintaxe
 
 ```bash
-iaw relatorio tasks [<label-do-mês>] [--incluir-abertos] [--project-id <path>]
+iaw relatorio tasks [<label-do-mês>] [--incluir-abertos] [--project-id <path>] [--pgd]
 ```
 
 | Argumento/Opção | Descrição |
@@ -216,6 +216,7 @@ iaw relatorio tasks [<label-do-mês>] [--incluir-abertos] [--project-id <path>]
 | `<mês>` | Mês do relatório (ex.: `AGO/2026`). Se omitido, usa o **mês atual**. |
 | `--incluir-abertos` | Inclui itens **abertos** com o label do mês, ao final (status `execução`). |
 | `--project-id <path>` | Sobrescreve o projeto padrão. |
+| `--pgd` | Saída em texto simples para colar em text area (ex.: PGD/SUAP): categoria + itens como `título - link`. |
 
 ### 4.2 Exemplos
 
@@ -231,6 +232,9 @@ iaw relatorio tasks
 
 # Em outro projeto
 iaw relatorio tasks SET/2026 --project-id cosinf/suap
+
+# Formato simples para colar em text area (PGD)
+iaw relatorio tasks SET/2026 --pgd
 ```
 
 ### 4.3 Saída
@@ -251,6 +255,23 @@ Relatório SET/2026 — inacio
   #1240  Task  autor  Nova funcionalidade  https://.../1240  (status: execução)
 
 Total: 4 work item(s) — 1 task geral (fechado), 1 erro (fechado), 1 demanda (fechado), 1 task geral (execução).
+```
+
+Com `--pgd`, a saída é texto puro (sem tabela), pronta para colar num text
+area:
+
+```
+Task geral:
+- Corrigir N+1 nos diários - https://.../1234
+
+Erros:
+- Erro 500 ao salvar boletim - https://.../1236
+
+Demandas:
+- Nova tela de relatórios - https://.../1235
+
+Em execução:
+- Nova funcionalidade - https://.../1240
 ```
 
 A categoria é determinada assim:

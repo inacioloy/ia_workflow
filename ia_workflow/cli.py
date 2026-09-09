@@ -464,6 +464,11 @@ def relatorio_tasks(
         "--incluir-abertos",
         help="Inclui itens abertos com o label do mês (status 'execução').",
     ),
+    pgd: bool = typer.Option(
+        False,
+        "--pgd",
+        help="Formato simples para colar em text area: categoria + itens 'título - link'.",
+    ),
 ) -> None:
     """Lista os work items do mês divididos em task geral, erros e demandas."""
     label = (label or work_items.current_month_label()).strip().upper()
@@ -499,6 +504,31 @@ def relatorio_tasks(
             abertos.append((item, categoria, papel, status))
         else:
             fechados.setdefault(categoria, []).append((item, categoria, papel, status))
+
+    if pgd:
+        secoes_pgd = [
+            ("Task geral", fechados[work_items.CATEGORIA_TASK_GERAL]),
+            ("Erros", fechados[work_items.CATEGORIA_ERRO]),
+            ("Demandas", fechados[work_items.CATEGORIA_DEMANDA]),
+        ]
+        if incluir_abertos:
+            secoes_pgd.append(("Em execução", abertos))
+
+        linhas: list[str] = []
+        for nome, lista in secoes_pgd:
+            if not lista:
+                continue
+            linhas.append(f"{nome}:")
+            for item, _categoria, _papel, _status in lista:
+                titulo = (getattr(item, "title", "") or "").strip()
+                link = getattr(item, "web_url", "") or ""
+                entry = f"- {titulo}"
+                if link:
+                    entry += f" - {link}"
+                linhas.append(entry)
+            linhas.append("")
+        console.print("\n".join(linhas).strip(), markup=False)
+        return
 
     icons = {
         work_items.CATEGORIA_ERRO: "🐞",
