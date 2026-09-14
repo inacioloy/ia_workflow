@@ -71,6 +71,10 @@ mostra "já configurado"); deixe em branco para manter o valor atual.
 3. Ao terminar, clique **Finalizar** (ou **Parar Gravação**): informe um
    resumo manual ou deixe em branco para a IA gerar um a partir dos
    screenshots/janelas. Isso fecha a Task/Issue no GitLab.
+4. Se o finalizar travar ou der erro (ex.: GitLab fora do ar, motor de IA sem
+   resposta), clique **Cancelar (descartar)** no card da gravação — encerra o
+   processo e apaga os screenshots locais sem enviar nada ao GitLab. Pela
+   linha de comando: `iaw cancel-recording`.
 
 > Os screenshots da sessão são apagados automaticamente depois do finish
 > (a menos que você os tenha anexado à issue, opção marcada por padrão).
@@ -116,6 +120,7 @@ interface, sem sair do app.
 | `gio: ... Operation not supported` no WSL, navegador não abre sozinho | versões antigas do `iaw` chamavam `webbrowser.open` direto, que não funciona no WSL | já corrigido — o `iaw gui` atual detecta WSL e abre via `wslview`/PowerShell; se mesmo assim falhar, abra a URL mostrada no terminal manualmente |
 | Task Manager ou Teams não carregam | GitLab/Teams não configurados | preencha em Configurações |
 | Login do Teams nunca confirma | código expirado (padrão ~15 min) ou permissões do App Registration incompletas | clique **Entrar** de novo; confira `Calendars.ReadWrite`/`OnlineMeetings.ReadWrite`/`User.Read` no Azure AD |
+| Finalizar task/evidência trava ou dá erro | GitLab fora do ar, IA sem resposta, etc. | **Cancelar (descartar)** no card da gravação (ou `iaw cancel-recording`) — descarta screenshots, não mexe no GitLab |
 
 ## Ver também
 

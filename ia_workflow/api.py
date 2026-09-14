@@ -379,6 +379,19 @@ async def recording_status():
     }
 
 
+@app.post("/api/recording/cancel")
+async def cancel_recording():
+    """Cancela a gravação ativa sem enviar nada ao GitLab (descarta screenshots).
+
+    Usado quando o finish trava/dá erro e o usuário só quer destravar.
+    """
+    session = recorder.load_session()
+    if session is None:
+        raise HTTPException(status_code=404, detail="Nenhuma gravação ativa.")
+    recorder.cancel_recording(session)
+    return {"ok": True}
+
+
 @app.get("/api/recording/screenshots")
 async def recording_screenshots():
     """Lista os screenshots da gravação ativa."""

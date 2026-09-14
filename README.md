@@ -126,6 +126,7 @@ steps:
 | `iaw relatorio tasks <label>` | Lista tasks/issues fechadas do mês (task geral/demanda/erro) |
 | `iaw run [--workflow <n>] [--issue-id <id>] [--log] [--create-mr]` | Orquestra o workflow (tarefa, log e/ou abrindo MR ao final) |
 | `iaw finish-task` | Atualiza o relatório (com `--create-mr`, abre o MR); encerra a gravação de `iaw create --recording` (resumo por visão via Gemini/agy) |
+| `iaw cancel-recording [--yes]` | Cancela a gravação ativa sem enviar nada ao GitLab (descarta screenshots) — use se o finish travar/der erro |
 | `iaw status` | Acompanha execuções |
 | `iaw skill list/create/add/update` | Gerencia skills (criar, instalar, atualizar) |
 | `iaw import-legacy [--dry-run]` | Centraliza skills/agents do legado em `.iaw/` |

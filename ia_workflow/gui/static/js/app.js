@@ -273,7 +273,24 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch { /* silently ignore */ }
   }
 
-  document.getElementById('btn-stop-recording').addEventListener('click', () => btnFinishTask.click());
+  document.getElementById('btn-stop-recording').addEventListener('click', () => {
+    if (!btnFinishTask.disabled) btnFinishTask.click();
+    else if (!btnFinishEvidence.disabled) btnFinishEvidence.click();
+  });
+
+  document.getElementById('btn-cancel-recording').addEventListener('click', async () => {
+    const ok = window.confirm(
+      'Cancelar a gravação ativa? Os screenshots serão descartados e NADA será enviado ao GitLab.'
+    );
+    if (!ok) return;
+    try {
+      await api('POST', '/api/recording/cancel', {});
+      showToast('Gravação cancelada.');
+      hideRecordingPanel();
+      btnFinishTask.disabled = true;
+      btnFinishEvidence.disabled = true;
+    } catch (err) { showToast(err.message, 'error'); }
+  });
 
   btnFinishTask.addEventListener('click', async () => {
     try {

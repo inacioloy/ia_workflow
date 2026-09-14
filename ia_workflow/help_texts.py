@@ -178,6 +178,17 @@ COMMAND_HELP: dict[str, dict] = {
             "iaw finish-task --summary \"Correção de N+1 nos diários\"",
         ],
     },
+    "cancel-recording": {
+        "resumo": "Cancela a gravação ativa sem enviar nada ao GitLab (descarta screenshots).",
+        "detalhe": (
+            "Use quando `iaw finish-task`/`iaw finish-evidence` travar ou der erro "
+            "(GitLab fora do ar, motor de IA sem resposta, etc.) e você só quiser "
+            "destravar: para o processo de captura e apaga a sessão/screenshots "
+            "locais. A task/issue no GitLab não é alterada. Pede confirmação, a "
+            "menos que use --yes."
+        ),
+        "exemplos": ["iaw cancel-recording", "iaw cancel-recording --yes"],
+    },
     "status": {
         "resumo": "Mostra o andamento das execuções.",
         "detalhe": (

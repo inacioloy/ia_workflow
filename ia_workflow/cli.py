@@ -1125,6 +1125,36 @@ def finish_task(
     console.print(f"Relatório: [cyan]{result['report']}[/cyan]")
 
 
+@app.command(
+    "cancel-recording",
+    help="Cancela a gravação ativa (task ou evidência) sem enviar nada ao GitLab.",
+)
+def cancel_recording_cmd(
+    yes: bool = typer.Option(False, "--yes", "-y", help="Não pede confirmação."),
+) -> None:
+    """Interrompe a gravação ativa e descarta screenshots/sessão, sem chamar o GitLab.
+
+    Use quando `iaw finish-task`/`iaw finish-evidence` travar ou der erro e
+    você só quiser destravar (a task/issue no GitLab não é alterada)."""
+    session = recorder.load_session()
+    if session is None:
+        console.print("[yellow]Aviso:[/yellow] nenhuma gravação ativa no momento.")
+        raise typer.Exit(code=1)
+
+    console.print(
+        f"Gravação ativa: #{session.get('iid')} — {session.get('title', '')} "
+        f"(modo: {session.get('mode', 'task')})"
+    )
+    if not yes and not Confirm.ask(
+        "Cancelar e descartar screenshots? Nada será enviado ao GitLab", default=False
+    ):
+        console.print("Operação abortada.")
+        raise typer.Exit(code=0)
+
+    recorder.cancel_recording(session)
+    console.print("[green]✓[/green] Gravação cancelada e descartada.")
+
+
 @app.command(help="Mostra o andamento das execuções.")
 def status() -> None:
     """Mostra o andamento das execuções."""

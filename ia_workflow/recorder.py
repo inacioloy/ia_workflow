@@ -373,6 +373,21 @@ def clear_session(session: dict[str, Any] | None = None) -> None:
         SESSION_FILE.unlink()
 
 
+def cancel_recording(session: dict[str, Any]) -> None:
+    """Para a gravação (se ainda ativa) e descarta a sessão, sem tocar no GitLab.
+
+    Usado quando o finish falhou/travou e o usuário só quer destravar —
+    diferente de :func:`stop_recording` + `clear_session`, tolera a sessão
+    já estar parcialmente encerrada (ex.: processo já morreu, ``done`` não
+    apareceu a tempo).
+    """
+    try:
+        stop_recording(session)
+    except Exception:  # noqa: BLE001 — cancelar nunca deve travar por causa do processo
+        pass
+    clear_session(session)
+
+
 def start_recording(
     *,
     iid: int,

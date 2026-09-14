@@ -551,6 +551,7 @@ Veja a análise completa em [MIGRACAO_SUAP.md](MIGRACAO_SUAP.md).
 | `iaw start-task <id>` | Inicia tarefa a partir de Issue do GitLab |
 | `iaw run [--workflow <nome>] [--issue-id <id>] [--log] [--create-mr]` | Orquestra o workflow (tarefa, log e/ou abrindo MR) |
 | `iaw finish-task [--create-mr]` | Resumo + relatório (+ MR) |
+| `iaw cancel-recording [--yes]` | Cancela a gravação ativa sem enviar nada ao GitLab (descarta screenshots) — use se o finish travar/der erro |
 | `iaw status` | Acompanha execuções |
 | `iaw skill list/create/add/update` | Gerencia skills (criar, instalar, atualizar) |
 | `iaw import-legacy [--dry-run]` | Importa legado para `.iaw/` |
