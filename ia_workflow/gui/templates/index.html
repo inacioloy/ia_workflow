@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>IA Workflow</title>
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+  <div class="app-container">
+    <aside class="sidebar">
+      <div class="sidebar-header flex-between">
+        <h2>IA Workflow</h2>
+        <button id="btn-theme-toggle" class="icon-btn" title="Alternar tema claro/escuro" aria-label="Alternar tema">🌙</button>
+      </div>
+      <nav class="sidebar-nav">
+        <a href="#" class="nav-item active" data-target="workflow-section">
+          <span class="icon">🔄</span> Workflow Dev
+        </a>
+        <a href="#" class="nav-item" data-target="tools-section">
+          <span class="icon">🛠️</span> Ferramentas
+        </a>
+        <a href="#" class="nav-item" data-target="settings-section">
+          <span class="icon">⚙️</span> Configurações
+        </a>
+        <a href="#" class="nav-item" data-target="help-section">
+          <span class="icon">❓</span> Ajuda
+        </a>
+      </nav>
+      <div class="sidebar-footer">
+        <span id="connection-dot" class="conn-dot" title="Status do servidor local"></span>
+        <span class="text-muted">Servidor local</span>
+      </div>
+    </aside>
+    
+    <main class="content">
+      <!-- Section: Workflow Dev -->
+      <section id="workflow-section" class="section active">
+        <header class="section-header">
+          <h1>Workflow Dev</h1>
+        </header>
+        
+        <div id="recording-status-card" class="card hidden">
+          <div class="card-header flex-between">
+            <h3>Gravação Ativa</h3>
+            <span id="recording-timer" class="badge danger">00:00:00</span>
+          </div>
+          <div class="card-body">
+            <p><strong>Task:</strong> <span id="recording-task-title">---</span></p>
+            <p><strong>Screenshots:</strong> <span id="recording-screenshots-count">0</span></p>
+            <div id="screenshot-preview" class="screenshot-grid">
+              <!-- Screenshots will be loaded here -->
+            </div>
+            <div class="actions mt-4">
+              <button id="btn-stop-recording" class="btn btn-danger">Parar Gravação</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="quick-actions grid">
+          <div class="card">
+            <div class="card-body text-center">
+              <h3>Nova Task</h3>
+              <p class="text-muted">Iniciar uma nova tarefa ou issue.</p>
+              <button id="btn-new-task" class="btn btn-primary mt-2">Criar Task</button>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-body text-center">
+              <h3>Nova Evidência</h3>
+              <p class="text-muted">Gravar evidências para uma Issue/Task já existente.</p>
+              <button id="btn-new-evidence" class="btn btn-primary mt-2">Iniciar Gravação</button>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-body text-center">
+              <h3>Finalizar Task</h3>
+              <p class="text-muted">Concluir task em andamento.</p>
+              <button id="btn-finish-task" class="btn btn-success mt-2" disabled>Finalizar</button>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-body text-center">
+              <h3>Finalizar Evidência</h3>
+              <p class="text-muted">Concluir coleta de evidência.</p>
+              <button id="btn-finish-evidence" class="btn btn-success mt-2" disabled>Finalizar</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section: Ferramentas -->
+      <section id="tools-section" class="section">
+        <header class="section-header">
+          <h1>Ferramentas</h1>
+          <p class="text-muted">Usuário: <span id="tools-username">---</span></p>
+        </header>
+
+        <div class="card">
+          <div class="card-header flex-between">
+            <h3>Task Manager</h3>
+            <div class="filters flex-between" style="gap: 12px;">
+              <select id="task-month-filter" class="form-control">
+                <option value="">Mês atual</option>
+              </select>
+              <select id="task-status-filter" class="form-control">
+                <option value="all">Todos os Status</option>
+                <option value="open" selected>Abertas</option>
+                <option value="closed">Fechadas</option>
+              </select>
+              <button id="btn-refresh-tasks" class="btn btn-outline">Atualizar</button>
+            </div>
+          </div>
+          <div class="card-body p-0">
+            <table class="table" id="tasks-table">
+              <thead>
+                <tr>
+                  <th>#ID</th>
+                  <th>Título</th>
+                  <th>Tipo</th>
+                  <th>Categoria</th>
+                  <th>Status</th>
+                  <th>Data</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                <!-- Tasks will be loaded here -->
+              </tbody>
+            </table>
+            <div id="tasks-empty-state" class="empty-state hidden">
+              <p>Nenhuma task encontrada.</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Microsoft Teams -->
+        <div class="card">
+          <div class="card-header flex-between">
+            <h3>Microsoft Teams</h3>
+            <span id="teams-status-badge" class="badge">---</span>
+          </div>
+          <div class="card-body">
+            <div id="teams-not-configured" class="empty-state hidden">
+              <p>Configure o <strong>Client ID</strong> do Teams na seção
+                <a href="#" data-nav="settings-section">Configurações</a> para habilitar.</p>
+            </div>
+
+            <div id="teams-login-block" class="hidden">
+              <p class="text-muted mb-2">Você ainda não entrou com sua conta Microsoft.</p>
+              <button id="btn-teams-login" class="btn btn-primary">Entrar</button>
+              <div id="teams-device-code" class="device-code-box hidden">
+                <p>Abra <a id="teams-verification-link" href="#" target="_blank"></a> e informe o código:</p>
+                <div class="device-code">
+                  <span id="teams-user-code">------</span>
+                  <button id="btn-copy-code" class="btn btn-outline btn-sm">Copiar</button>
+                </div>
+                <p class="text-muted"><span class="spinner"></span> Aguardando confirmação...</p>
+              </div>
+            </div>
+
+            <div id="teams-authenticated-block" class="hidden">
+              <div class="flex-between mb-2">
+                <h4 class="m-0">Próximas reuniões</h4>
+                <div class="actions" style="gap: 8px;">
+                  <button id="btn-refresh-meetings" class="btn btn-outline btn-sm">Atualizar</button>
+                  <button id="btn-new-meeting" class="btn btn-primary btn-sm">Nova Reunião</button>
+                </div>
+              </div>
+              <div id="meetings-list" class="grid-list"></div>
+              <div id="meetings-empty-state" class="empty-state hidden">
+                <p>Nenhuma reunião nos próximos dias.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section: Configurações -->
+      <section id="settings-section" class="section">
+        <header class="section-header">
+          <h1>Configurações</h1>
+        </header>
+
+        <div class="settings-grid">
+          <!-- GitLab -->
+          <div class="card">
+            <div class="card-header">
+              <h3>GitLab</h3>
+            </div>
+            <div class="card-body">
+              <div class="form-group">
+                <label for="cfg_gitlab_url">URL</label>
+                <input type="text" id="cfg_gitlab_url" class="form-control">
+              </div>
+              <div class="form-group">
+                <label for="cfg_gitlab_token">Token</label>
+                <div class="input-group">
+                  <input type="password" id="cfg_gitlab_token" class="form-control" placeholder="Deixe em branco para manter">
+                  <button type="button" class="btn btn-outline" id="btn-toggle-token">Mostrar</button>
+                </div>
+              </div>
+              <div class="form-group">
+                <label for="cfg_gitlab_project">Projeto (Path)</label>
+                <input type="text" id="cfg_gitlab_project" class="form-control">
+              </div>
+              <button class="btn btn-primary mt-2" onclick="saveConfigGroup('gitlab')">Salvar GitLab</button>
+            </div>
+          </div>
+
+          <!-- Motor de IA -->
+          <div class="card">
+            <div class="card-header">
+              <h3>Motor de IA</h3>
+            </div>
+            <div class="card-body">
+              <div class="form-group">
+                <label for="cfg_default_engine">Engine Padrão</label>
+                <select id="cfg_default_engine" class="form-control">
+                  <option value="pi-coding">pi-coding</option>
+                  <option value="antigravity">antigravity</option>
+                  <option value="aider">aider</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="cfg_default_model">Modelo Padrão</label>
+                <input type="text" id="cfg_default_model" class="form-control">
+              </div>
+              <div class="form-group">
+                <label for="cfg_recording_summary_model">Modelo p/ Resumo de Gravação</label>
+                <input type="text" id="cfg_recording_summary_model" class="form-control">
+              </div>
+              <button class="btn btn-primary mt-2" onclick="saveConfigGroup('ia')">Salvar Motor IA</button>
+            </div>
+          </div>
+
+          <!-- Gravação -->
+          <div class="card">
+            <div class="card-header">
+              <h3>Gravação</h3>
+            </div>
+            <div class="card-body">
+              <div class="form-group">
+                <label for="cfg_recording_shot_interval">Intervalo de Screenshots (<span id="cfg_recording_shot_interval_val">30s</span>)</label>
+                <input type="range" id="cfg_recording_shot_interval" class="form-control" min="5" max="120">
+              </div>
+              <div class="form-group">
+                <label for="cfg_recording_monitor">Monitor de Gravação (Índice)</label>
+                <input type="number" id="cfg_recording_monitor" class="form-control" min="0" max="3">
+              </div>
+              <button class="btn btn-primary mt-2" onclick="saveConfigGroup('recording')">Salvar Gravação</button>
+            </div>
+          </div>
+
+          <!-- Desenvolvedor -->
+          <div class="card">
+            <div class="card-header">
+              <h3>Desenvolvedor</h3>
+            </div>
+            <div class="card-body">
+              <div class="form-group">
+                <label for="cfg_dev_name">Nome do Desenvolvedor</label>
+                <input type="text" id="cfg_dev_name" class="form-control">
+              </div>
+              <div class="form-group">
+                <label for="cfg_relatorio_path">Caminho do Relatório</label>
+                <input type="text" id="cfg_relatorio_path" class="form-control">
+              </div>
+              <button class="btn btn-primary mt-2" onclick="saveConfigGroup('dev')">Salvar Desenvolvedor</button>
+            </div>
+          </div>
+
+          <!-- Microsoft Teams -->
+          <div class="card">
+            <div class="card-header">
+              <h3>Microsoft Teams</h3>
+            </div>
+            <div class="card-body">
+              <p class="text-muted" style="margin-bottom: 12px; font-size: 12px;">
+                Requer um App Registration público no Azure AD (Calendars.ReadWrite,
+                OnlineMeetings.ReadWrite, User.Read).
+              </p>
+              <div class="form-group">
+                <label for="cfg_teams_client_id">Client ID</label>
+                <input type="text" id="cfg_teams_client_id" class="form-control">
+              </div>
+              <div class="form-group">
+                <label for="cfg_teams_tenant_id">Tenant ID</label>
+                <input type="text" id="cfg_teams_tenant_id" class="form-control" placeholder="organizations">
+              </div>
+              <div class="form-group">
+                <label for="cfg_teams_timezone">Fuso Horário</label>
+                <input type="text" id="cfg_teams_timezone" class="form-control" placeholder="America/Sao_Paulo">
+              </div>
+              <button class="btn btn-primary mt-2" onclick="saveConfigGroup('teams')">Salvar Teams</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section: Ajuda -->
+      <section id="help-section" class="section">
+        <header class="section-header">
+          <h1>Ajuda &amp; Documentação</h1>
+        </header>
+
+        <div id="help-search-container" class="card">
+          <div class="card-body p-0">
+            <div class="search-bar">
+              <span class="icon">🔍</span>
+              <input type="text" id="help-search-input" class="form-control" placeholder="Buscar na documentação...">
+            </div>
+          </div>
+        </div>
+
+        <div id="help-search-results" class="hidden">
+          <h3 class="mb-2">Resultados da Busca</h3>
+          <div id="help-results-list" class="grid-list">
+            <!-- Search results populated here -->
+          </div>
+          <div id="help-search-empty" class="empty-state hidden">
+            <p>Nenhum resultado encontrado.</p>
+          </div>
+        </div>
+
+        <div id="help-doc-list">
+          <h3 class="mb-2">Documentos Disponíveis</h3>
+          <div class="grid" id="help-docs-grid">
+            <!-- Doc cards populated here -->
+          </div>
+        </div>
+
+        <div id="help-doc-reader" class="hidden">
+          <div class="reader-header">
+            <button id="btn-back-docs" class="btn btn-outline">&larr; Voltar para lista</button>
+            <h2 id="reader-title">Título</h2>
+          </div>
+          <div class="reader-layout">
+            <div class="reader-content markdown-body" id="reader-content">
+              <!-- Rendered markdown -->
+            </div>
+            <aside class="reader-toc" id="reader-toc">
+              <h4>Índice</h4>
+              <ul id="reader-toc-list">
+                <!-- TOC populated here -->
+              </ul>
+            </aside>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Modals -->
+  <div id="modal-new-task" class="modal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2>Nova Task</h2>
+        <button class="close-modal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <form id="form-new-task">
+          <div class="form-group">
+            <label for="task-title">Título</label>
+            <input type="text" id="task-title" class="form-control" required>
+          </div>
+          <div class="form-group">
+            <label for="task-kind">Tipo</label>
+            <select id="task-kind" class="form-control">
+              <option value="task">Task</option>
+              <option value="issue">Issue</option>
+            </select>
+          </div>
+          <div class="form-group checkbox-group">
+            <input type="checkbox" id="task-demanda">
+            <label for="task-demanda">Demanda</label>
+          </div>
+          <div class="form-group checkbox-group">
+            <input type="checkbox" id="task-recording" checked>
+            <label for="task-recording">Gravar tela</label>
+          </div>
+          <div id="task-recording-options">
+            <div class="form-group">
+              <label for="task-shot-interval">Intervalo de captura (s): <span id="task-shot-interval-val">30</span></label>
+              <input type="range" id="task-shot-interval" class="form-control" min="5" max="120" value="30">
+            </div>
+            <div class="form-group">
+              <label for="task-monitor">Monitor (0-3)</label>
+              <input type="number" id="task-monitor" class="form-control" min="0" max="3" value="0">
+            </div>
+          </div>
+        </form>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline close-modal">Cancelar</button>
+        <button type="submit" form="form-new-task" class="btn btn-primary">Criar</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-new-evidence" class="modal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2>Nova Evidência</h2>
+        <button class="close-modal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <form id="form-new-evidence">
+          <div class="form-group">
+            <label for="evidence-iid">ID da Issue/Task (#)</label>
+            <input type="number" id="evidence-iid" class="form-control" required min="1">
+          </div>
+          <div class="form-group">
+            <label for="evidence-project">Projeto (opcional — usa o padrão configurado)</label>
+            <input type="text" id="evidence-project" class="form-control" placeholder="ex: cosinf/suap">
+          </div>
+          <div class="form-group">
+            <label for="evidence-shot-interval">Intervalo de captura (s): <span id="evidence-shot-interval-val">30</span></label>
+            <input type="range" id="evidence-shot-interval" class="form-control" min="5" max="120" value="30">
+          </div>
+          <div class="form-group">
+            <label for="evidence-monitor">Monitor (0-3)</label>
+            <input type="number" id="evidence-monitor" class="form-control" min="0" max="3" value="0">
+          </div>
+        </form>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline close-modal">Cancelar</button>
+        <button type="submit" form="form-new-evidence" class="btn btn-primary">Iniciar Gravação</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-new-meeting" class="modal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2>Nova Reunião (Teams)</h2>
+        <button class="close-modal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <form id="form-new-meeting">
+          <div class="form-group">
+            <label for="meeting-subject">Assunto</label>
+            <input type="text" id="meeting-subject" class="form-control" required>
+          </div>
+          <div class="form-group" style="display:flex; gap:12px;">
+            <div style="flex:1;">
+              <label for="meeting-date">Data</label>
+              <input type="date" id="meeting-date" class="form-control" required>
+            </div>
+            <div style="flex:1;">
+              <label for="meeting-time">Hora</label>
+              <input type="time" id="meeting-time" class="form-control" required>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="meeting-duration">Duração (minutos)</label>
+            <input type="number" id="meeting-duration" class="form-control" value="30" min="5" step="5">
+          </div>
+          <div class="form-group">
+            <label for="meeting-attendees">Participantes (e-mails, separados por vírgula)</label>
+            <input type="text" id="meeting-attendees" class="form-control" placeholder="pessoa@empresa.com, outra@empresa.com">
+          </div>
+          <div class="form-group">
+            <label for="meeting-message">Mensagem (opcional)</label>
+            <textarea id="meeting-message" class="form-control" rows="3"></textarea>
+          </div>
+        </form>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline close-modal">Cancelar</button>
+        <button type="submit" form="form-new-meeting" class="btn btn-primary">Agendar</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-finish-task" class="modal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2>Finalizar Task/Evidência</h2>
+        <button class="close-modal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <form id="form-finish-task">
+          <input type="hidden" id="finish-iid">
+          <div class="form-group">
+            <label for="finish-title">Título Final</label>
+            <input type="text" id="finish-title" class="form-control">
+          </div>
+          <div class="form-group">
+            <label for="finish-summary">Resumo de Atividades</label>
+            <textarea id="finish-summary" class="form-control" rows="4" placeholder="Opcional. Se vazio, IA irá gerar baseado nas imagens."></textarea>
+          </div>
+          <div class="form-group checkbox-group">
+            <input type="checkbox" id="finish-attach" checked>
+            <label for="finish-attach">Anexar screenshots à issue</label>
+          </div>
+          <div class="form-group" id="finish-max-attach-group">
+            <label for="finish-max-attach">Máximo de Anexos</label>
+            <input type="number" id="finish-max-attach" class="form-control" value="5">
+          </div>
+        </form>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline close-modal">Cancelar</button>
+        <button type="submit" form="form-finish-task" class="btn btn-success">Finalizar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container"></div>
+
+  <script src="/static/js/app.js"></script>
+</body>
+</html>

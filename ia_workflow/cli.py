@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import typer
@@ -29,6 +30,7 @@ from . import recorder
 from . import runner
 from . import skills as skills_mod
 from . import state
+from . import teams_client
 from . import work_items
 from . import workspace
 from .engines import available_engines, build_engine, get_engine
@@ -48,6 +50,9 @@ app.add_typer(skill_app, name="skill")
 
 relatorio_app = typer.Typer(help="Gera relatórios a partir dos work items do GitLab.")
 app.add_typer(relatorio_app, name="relatorio")
+
+teams_app = typer.Typer(help="Integração com Microsoft Teams (reuniões via Microsoft Graph).")
+app.add_typer(teams_app, name="teams")
 
 console = Console()
 
@@ -445,6 +450,7 @@ def create_work_item_cmd(
                 title=title.strip(),
                 shot_interval=interval,
                 monitor=mon,
+                mode="task",
             )
         except RuntimeError as exc:
             console.print(f"[yellow]Aviso:[/yellow] {exc}")
@@ -453,6 +459,71 @@ def create_work_item_cmd(
                 "[bold green]● Gravação iniciada.[/bold green] "
                 "Ao terminar, rode [cyan]iaw finish-task[/cyan] para fechar a task."
             )
+
+
+@app.command(
+    "add-evidence",
+    help="Inicia a gravação de evidências para anexar a uma Issue/Task já existente.",
+)
+def add_evidence_cmd(
+    issue: int = typer.Option(
+        ..., "--issue", "--task", "--id", help="Id da Issue/Task já existente no GitLab."
+    ),
+    project_id: str = typer.Option(None, "--project-id", help="Path do projeto no GitLab (ex: suap)."),
+    shot_interval: float = typer.Option(
+        None,
+        "--shot-interval",
+        help="Intervalo em segundos entre screenshots (padrão: config recording_shot_interval).",
+    ),
+    monitor: int = typer.Option(
+        None,
+        "--monitor",
+        help="Monitor a capturar: 0 = todos (padrão), 1 = primário, 2 = segundo, ...",
+    ),
+) -> None:
+    """Inicia a gravação (janelas + screenshots) para anexar evidências a um item existente."""
+    pid = project_id or cfg.get("gitlab_project") or ""
+    if not pid:
+        console.print(
+            "[red]Erro:[/red] projeto não informado. Use `--project-id <path>` ou "
+            "configure com `iaw config set gitlab_project <path>`."
+        )
+        raise typer.Exit(code=1)
+
+    client = GitLabClient()
+    try:
+        item = client.get_issue(pid, issue)
+    except GitLabError as exc:
+        console.print(f"[red]Erro:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    interval = (
+        float(shot_interval)
+        if shot_interval is not None
+        else float(cfg.get("recording_shot_interval", 30) or 30)
+    )
+    mon = int(monitor) if monitor is not None else int(cfg.get("recording_monitor", 0) or 0)
+
+    try:
+        recorder.start_recording(
+            iid=issue,
+            project_id=pid,
+            title=getattr(item, "title", "") or "",
+            shot_interval=interval,
+            monitor=mon,
+            mode="evidence",
+        )
+    except RuntimeError as exc:
+        console.print(f"[yellow]Aviso:[/yellow] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    console.print(
+        f"[bold green]● Gravação de evidências iniciada[/bold green] para "
+        f"#{issue} — [cyan]{getattr(item, 'web_url', '')}[/cyan]"
+    )
+    console.print(
+        "Ao terminar, rode [cyan]iaw finish-evidence[/cyan] para comentar na Issue/Task."
+    )
 
 
 @relatorio_app.command("tasks", help="Relatório do mês dividido em task geral, erros e demandas.")
@@ -586,6 +657,97 @@ def relatorio_tasks(
     console.print(f"\n[bold]Total:[/bold] {total} work item(s) — {', '.join(partes)}.")
 
 
+@teams_app.command("login", help="Faz login no Microsoft Graph (device code) e testa a conexão.")
+def teams_login() -> None:
+    """Autentica via device code (MSAL) e confirma o usuário logado."""
+    try:
+        client = teams_client.TeamsClient()
+        name = client.login()
+    except teams_client.TeamsError as exc:
+        console.print(f"[red]Erro:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+    console.print(f"[green]✓[/green] Autenticado no Microsoft Graph como [cyan]{name}[/cyan].")
+
+
+@teams_app.command("meetings", help="Lista as reuniões agendadas no Teams/Outlook.")
+def teams_meetings(
+    days: int = typer.Option(7, "--days", help="Quantos dias à frente listar (padrão: 7)."),
+) -> None:
+    """Lista as reuniões da agenda (calendarView) nos próximos N dias."""
+    try:
+        client = teams_client.TeamsClient()
+        now = datetime.now()
+        events = client.list_meetings(now, now + timedelta(days=days))
+    except teams_client.TeamsError as exc:
+        console.print(f"[red]Erro:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    if not events:
+        console.print(f"Nenhuma reunião nos próximos {days} dia(s).")
+        return
+
+    table = Table(title=f"Reuniões — próximos {days} dia(s)")
+    table.add_column("Data/Hora")
+    table.add_column("Assunto", overflow="fold")
+    table.add_column("Participantes", overflow="fold")
+    table.add_column("Link")
+    for ev in events:
+        inicio = (ev.get("start") or {}).get("dateTime", "")
+        assunto = ev.get("subject", "")
+        participantes = ", ".join(
+            (a.get("emailAddress") or {}).get("name") or (a.get("emailAddress") or {}).get("address", "")
+            for a in (ev.get("attendees") or [])
+        )
+        link = ((ev.get("onlineMeeting") or {}).get("joinUrl")) or ev.get("webLink", "")
+        table.add_row(inicio, assunto, participantes, link)
+    console.print(table)
+
+
+@teams_app.command("schedule", help="Agenda uma nova reunião no Teams, notificando os participantes.")
+def teams_schedule(
+    subject: str = typer.Option(None, "--subject", help="Assunto da reunião."),
+    date: str = typer.Option(None, "--date", help="Data no formato AAAA-MM-DD."),
+    time: str = typer.Option(None, "--time", help="Hora de início no formato HH:MM."),
+    duration: int = typer.Option(30, "--duration", help="Duração em minutos (padrão: 30)."),
+    attendees: str = typer.Option(None, "--attendees", help="E-mails dos participantes, separados por vírgula."),
+    message: str = typer.Option("", "--message", help="Mensagem/corpo do convite."),
+) -> None:
+    """Agenda uma reunião do Teams no calendário e notifica os participantes informados."""
+    subject = subject or typer.prompt("Assunto da reunião")
+    date = date or typer.prompt("Data (AAAA-MM-DD)")
+    time = time or typer.prompt("Hora de início (HH:MM)")
+    attendees_str = attendees if attendees is not None else typer.prompt("E-mails dos participantes (separados por vírgula)")
+
+    try:
+        start_dt = datetime.strptime(f"{date} {time}", "%Y-%m-%d %H:%M")
+    except ValueError:
+        console.print("[red]Erro:[/red] data/hora inválidas. Use AAAA-MM-DD para a data e HH:MM para a hora.")
+        raise typer.Exit(code=1)
+    end_dt = start_dt + timedelta(minutes=duration)
+    emails = [e.strip() for e in attendees_str.split(",") if e.strip()]
+
+    try:
+        client = teams_client.TeamsClient()
+        event = client.create_meeting(
+            subject=subject,
+            start=start_dt,
+            end=end_dt,
+            attendees=emails,
+            body=message,
+        )
+    except teams_client.TeamsError as exc:
+        console.print(f"[red]Erro:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    join_url = (event.get("onlineMeeting") or {}).get("joinUrl") or event.get("webLink", "")
+    console.print(f"[green]✓[/green] Reunião agendada: [cyan]{subject}[/cyan]")
+    console.print(f"   {start_dt.strftime('%d/%m/%Y %H:%M')} ({duration} min)")
+    if emails:
+        console.print(f"   Participantes notificados: {', '.join(emails)}")
+    if join_url:
+        console.print(f"   Link do Teams: [cyan]{join_url}[/cyan]")
+
+
 @app.command(help="Orquestra a IA pelo workflow YAML (.iaw/workflows).")
 def run(
     workflow: str = typer.Option("nova_feature", help="Workflow YAML a executar (sem extensão)."),
@@ -699,60 +861,70 @@ def _parse_title_summary(output: str) -> tuple[str, str]:
 
 
 def _suggest_title_and_summary(activity: str, shots: list[str]) -> tuple[str, str]:
-    """Sugere ``(título, resumo)`` a partir dos screenshots (visão) ou do texto."""
-    if shots:
+    """Sugere ``(título, resumo)`` a partir dos screenshots (visão) ou do texto.
+
+    Inclui timeout de 60 s e captura de ``Ctrl+C`` para nunca travar o
+    encerramento da tarefa.
+    """
+    try:
+        if shots:
+            try:
+                engine = get_engine(
+                    "antigravity",
+                    model=cfg.get("recording_summary_model") or None,
+                    skip_permissions=cfg.get("antigravity_skip_permissions", True),
+                )
+                paths = "\n".join(f"- {p}" for p in shots)
+                prompt = (
+                    "Abra cada screenshot abaixo com a ferramenta view_file e produza:\n"
+                    "1) um TÍTULO curto (máximo 10 palavras) que resuma a tarefa realizada;\n"
+                    "2) um RESUMO impessoal e curto, em pt-BR, no máximo 3 frases curtas, "
+                    "no estilo 'Foi feito X. Foi implementado Y. Foi encaminhado Z.'.\n"
+                    "Não use primeira pessoa ('eu', 'você'), não descreva as imagens, "
+                    "não repita títulos de janela. Seja direto e objetivo.\n\n"
+                    "Responda EXATAMENTE neste formato:\n"
+                    "TÍTULO: <título curto>\n"
+                    "RESUMO: <resumo>\n\n"
+                    "Screenshots em ordem cronológica:\n"
+                    f"{paths}\n\n"
+                    "Janelas ativas (contexto auxiliar):\n"
+                    f"{activity or '(sem registro)'}"
+                )
+                console.print(
+                    "[dim]Gerando título e resumo a partir dos screenshots (agy/Gemini)...[/dim]"
+                )
+                console.print("[dim](Ctrl+C para pular e digitar manualmente)[/dim]")
+                result = engine.generate(prompt, timeout=60)
+                if result.success and result.output.strip():
+                    return _parse_title_summary(result.output)
+            except Exception:  # noqa: BLE001 — falha na visão não deve travar o encerramento
+                pass
+
         try:
-            engine = get_engine(
-                "antigravity",
-                model=cfg.get("recording_summary_model") or None,
-                skip_permissions=cfg.get("antigravity_skip_permissions", True),
-            )
-            paths = "\n".join(f"- {p}" for p in shots)
+            engine = build_engine()
             prompt = (
-                "Abra cada screenshot abaixo com a ferramenta view_file e produza:\n"
-                "1) um TÍTULO curto (máximo 10 palavras) que resuma a tarefa realizada;\n"
-                "2) um RESUMO impessoal e curto, em pt-BR, no máximo 3 frases curtas, "
-                "no estilo 'Foi feito X. Foi implementado Y. Foi encaminhado Z.'.\n"
-                "Não use primeira pessoa ('eu', 'você'), não descreva as imagens, "
-                "não repita títulos de janela. Seja direto e objetivo.\n\n"
+                "Com base no histórico de janelas ativas abaixo, produza:\n"
+                "1) um TÍTULO curto (máximo 10 palavras) para a tarefa;\n"
+                "2) um RESUMO em até 3 frases curtas, em pt-BR, de forma IMPESSOAL, "
+                "no estilo 'Foi feito X. Foi implementado Y. Foi encaminhado Z.'\n\n"
                 "Responda EXATAMENTE neste formato:\n"
                 "TÍTULO: <título curto>\n"
                 "RESUMO: <resumo>\n\n"
-                "Screenshots em ordem cronológica:\n"
-                f"{paths}\n\n"
-                "Janelas ativas (contexto auxiliar):\n"
-                f"{activity or '(sem registro)'}"
+                + (activity or "(sem registro de atividades)")
             )
-            console.print(
-                "[dim]Gerando título e resumo a partir dos screenshots (agy/Gemini)...[/dim]"
-            )
-            result = engine.generate(prompt)
+            result = engine.generate(prompt, timeout=60)
             if result.success and result.output.strip():
                 return _parse_title_summary(result.output)
-        except Exception:  # noqa: BLE001 — falha na visão não deve travar o encerramento
+        except Exception:  # noqa: BLE001 — motor indisponível não deve travar o encerramento
             pass
-
-    try:
-        engine = build_engine()
-        prompt = (
-            "Com base no histórico de janelas ativas abaixo, produza:\n"
-            "1) um TÍTULO curto (máximo 10 palavras) para a tarefa;\n"
-            "2) um RESUMO em até 3 frases curtas, em pt-BR, de forma IMPESSOAL, "
-            "no estilo 'Foi feito X. Foi implementado Y. Foi encaminhado Z.'.\n\n"
-            "Responda EXATAMENTE neste formato:\n"
-            "TÍTULO: <título curto>\n"
-            "RESUMO: <resumo>\n\n"
-            + (activity or "(sem registro de atividades)")
+    except KeyboardInterrupt:
+        console.print(
+            "\n[yellow]Geração de resumo cancelada (Ctrl+C). Insira manualmente.[/yellow]"
         )
-        result = engine.generate(prompt)
-        if result.success and result.output.strip():
-            return _parse_title_summary(result.output)
-    except Exception:  # noqa: BLE001 — motor indisponível não deve travar o encerramento
-        pass
     return "", ""
 
 
-def _finish_recording(session: dict) -> None:
+def _finish_recording(session: dict, skip_ai: bool = False) -> None:
     """Encerra a gravação e atualiza/fecha o work item no GitLab."""
     activity = recorder.stop_recording(session)
     shots = recorder.list_screenshots(session)
@@ -774,7 +946,9 @@ def _finish_recording(session: dict) -> None:
                 f"[cyan]{err_log}[/cyan] — veja o conteúdo para diagnosticar."
             )
 
-    sugerido_titulo, sugerido = _suggest_title_and_summary(activity, shots)
+    sugerido_titulo, sugerido = (
+        _suggest_title_and_summary(activity, shots) if not skip_ai else ("", "")
+    )
 
     # 1) Confirma o título (Enter = mantém o atual).
     titulo: str | None = None
@@ -829,6 +1003,81 @@ def _finish_recording(session: dict) -> None:
         console.print(f"   Anexos: [dim]{len(attachments)} print(s)[/dim]")
 
 
+def _finish_evidence(session: dict, skip_ai: bool = False) -> None:
+    """Encerra a gravação de evidências e comenta na Issue/Task, sem alterá-la."""
+    activity = recorder.stop_recording(session)
+    shots = recorder.list_screenshots(session)
+
+    console.print("[dim]Gravação encerrada.[/dim]")
+    if shots:
+        console.print(f"[dim]{len(shots)} screenshot(s) serão usados no resumo.[/dim]")
+    if activity:
+        console.print("\n[bold]Atividades registradas:[/bold]")
+        console.print(activity, markup=False)
+    else:
+        console.print("\n[dim]Nenhuma atividade registrada durante a gravação.[/dim]")
+
+    # Reaproveita o gerador de título/resumo, mas só o resumo é usado aqui —
+    # evidências não devem renomear a Issue/Task.
+    _, sugerido = (
+        _suggest_title_and_summary(activity, shots) if not skip_ai else ("", "")
+    )
+
+    if sugerido:
+        console.print(f"\n[bold]Resumo sugerido:[/bold]\n{sugerido}")
+        if Confirm.ask("Aceita o resumo?", default=True):
+            resumo = sugerido
+        else:
+            resumo = Prompt.ask("Resumo (ou Enter para deixar vazio)", default="").strip()
+    else:
+        resumo = Prompt.ask("Resumo do que foi feito (ou Enter para deixar vazio)", default="").strip()
+
+    attachments: list[str] = []
+    if shots:
+        if Confirm.ask("Deseja anexar prints ao comentário? (até 5)", default=True):
+            attachments = recorder.list_screenshots(session, max_shots=5)
+
+    try:
+        work_items.add_evidence(
+            project_id=session["project_id"],
+            iid=session["iid"],
+            summary=resumo or None,
+            attachments=attachments or None,
+        )
+    except GitLabError as exc:
+        console.print(f"[red]Erro:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    recorder.clear_session(session)
+    console.print(
+        f"\n[bold green]✓ Evidências anexadas.[/bold green] "
+        f"Comentário criado na Issue/Task #{session['iid']}."
+    )
+    if attachments:
+        console.print(f"   Anexos: [dim]{len(attachments)} print(s)[/dim]")
+
+
+@app.command(
+    "finish-evidence",
+    help="Encerra a gravação de evidências (`iaw add-evidence`) e comenta na Issue/Task.",
+)
+def finish_evidence_cmd(
+    skip_ai: bool = typer.Option(False, "--skip-ai", help="Pula a geração de resumo por IA (resumo manual)."),
+) -> None:
+    """Encerra a gravação de evidências e posta um comentário, sem fechar/alterar o item."""
+    session = recorder.load_session()
+    if session is None:
+        console.print("[yellow]Aviso:[/yellow] nenhuma gravação ativa no momento.")
+        raise typer.Exit(code=1)
+    if session.get("mode") != "evidence":
+        console.print(
+            "[yellow]Aviso:[/yellow] a gravação ativa é de uma task "
+            f"(#{session.get('iid')}). Use [cyan]iaw finish-task[/cyan] para encerrá-la."
+        )
+        raise typer.Exit(code=1)
+    _finish_evidence(session, skip_ai=skip_ai)
+
+
 @app.command(
     "finish-task",
     help="Encerra a tarefa: resumo + relatório (+ MR). Fecha também a gravação de `iaw create --recording`.",
@@ -849,6 +1098,12 @@ def finish_task(
     # Fluxo de gravação (iaw create --recording) tem prioridade.
     session = recorder.load_session()
     if session is not None:
+        if session.get("mode", "task") != "task":
+            console.print(
+                "[yellow]Aviso:[/yellow] há uma gravação de evidências ativa "
+                f"(#{session.get('iid')}). Use [cyan]iaw finish-evidence[/cyan] para encerrá-la."
+            )
+            raise typer.Exit(code=1)
         _finish_recording(session)
         return
 
@@ -976,6 +1231,146 @@ def help_command(
     for ex in info["exemplos"]:
         console.print(f"  [dim]$[/dim] {ex}")
     console.print()
+
+
+@app.command(help="Abre a interface gráfica local do IA Workflow (janela nativa ou navegador).")
+def gui(
+    port: int = typer.Option(8420, "--port", help="Porta do servidor local."),
+    browser: bool = typer.Option(
+        False, "--browser", help="Abre no navegador padrão em vez de tentar uma janela nativa."
+    ),
+    no_window: bool = typer.Option(
+        False,
+        "--no-window",
+        help="Só sobe o servidor local (não abre janela nem navegador). Ctrl+C para parar.",
+    ),
+) -> None:
+    """Sobe o backend (FastAPI) local e abre a interface — janela nativa (pywebview),
+    navegador padrão ou apenas o servidor, conforme as flags."""
+    import shutil
+    import socket
+    import subprocess
+    import threading
+    import time
+    import webbrowser
+
+    def _open_browser(target_url: str) -> bool:
+        """Abre ``target_url`` no navegador padrão, com fallback específico para WSL.
+
+        No WSL, ``webbrowser.open`` chama ``gio``/``xdg-open``, que não sabem
+        repassar a URL para o navegador do Windows — por isso tentamos
+        primeiro ``wslview`` (pacote ``wslu``) e, na falta dele, o próprio
+        Windows via PowerShell/``cmd.exe``.
+        """
+        if recorder._is_wsl():
+            wslview = shutil.which("wslview")
+            candidates = [[wslview, target_url]] if wslview else []
+            candidates += [
+                ["powershell.exe", "-NoProfile", "-Command", f"Start-Process '{target_url}'"],
+                ["cmd.exe", "/c", "start", "", target_url],
+            ]
+            for cmd in candidates:
+                try:
+                    subprocess.Popen(
+                        cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+                    )
+                    return True
+                except OSError:
+                    continue
+            return False
+
+        try:
+            return webbrowser.open(target_url)
+        except Exception:  # noqa: BLE001 — abrir navegador nunca deve travar a GUI
+            return False
+
+    try:
+        import uvicorn
+    except ImportError:
+        console.print(
+            "[red]Erro:[/red] dependências da GUI não instaladas. Rode "
+            "[cyan]pip install -e '.\\[gui]'[/cyan] (ou `pip install ia_workflow\\[gui]`)."
+        )
+        raise typer.Exit(code=1)
+
+    from . import api as gui_api
+
+    def _port_open(p: int) -> bool:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            return s.connect_ex(("127.0.0.1", p)) == 0
+
+    server = uvicorn.Server(
+        uvicorn.Config(gui_api.app, host="127.0.0.1", port=port, log_level="warning")
+    )
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+
+    for _ in range(100):  # até ~10s para o servidor subir
+        if _port_open(port):
+            break
+        time.sleep(0.1)
+    else:
+        console.print("[red]Erro:[/red] o servidor local não respondeu a tempo.")
+        raise typer.Exit(code=1)
+
+    url = f"http://127.0.0.1:{port}"
+    console.print(f"[green]✓[/green] Servidor local em [cyan]{url}[/cyan]")
+
+    if no_window:
+        console.print("Pressione Ctrl+C para encerrar.")
+        try:
+            while thread.is_alive():
+                time.sleep(0.5)
+        except KeyboardInterrupt:
+            pass
+        server.should_exit = True
+        return
+
+    if not browser:
+        try:
+            import webview
+        except ImportError:
+            console.print(
+                "[yellow]Aviso:[/yellow] `pywebview` não instalado ou sem backend de janela "
+                "disponível — abrindo no navegador padrão."
+            )
+            browser = True
+
+    if browser:
+        if not _open_browser(url):
+            console.print(
+                f"[yellow]Aviso:[/yellow] não consegui abrir o navegador automaticamente. "
+                f"Abra manualmente: [cyan]{url}[/cyan]"
+            )
+        console.print("Pressione Ctrl+C para encerrar o servidor local.")
+        try:
+            while thread.is_alive():
+                time.sleep(0.5)
+        except KeyboardInterrupt:
+            pass
+        server.should_exit = True
+        return
+
+    try:
+        webview.create_window("IA Workflow", url, width=1280, height=800, min_size=(960, 640))
+        webview.start()
+    except Exception as exc:  # noqa: BLE001 — sem display/backend de janela disponível
+        console.print(
+            f"[yellow]Aviso:[/yellow] não foi possível abrir a janela nativa ({exc}). "
+            "Abrindo no navegador padrão."
+        )
+        if not _open_browser(url):
+            console.print(
+                f"[yellow]Aviso:[/yellow] não consegui abrir o navegador automaticamente. "
+                f"Abra manualmente: [cyan]{url}[/cyan]"
+            )
+        console.print("Pressione Ctrl+C para encerrar o servidor local.")
+        try:
+            while thread.is_alive():
+                time.sleep(0.5)
+        except KeyboardInterrupt:
+            pass
+    server.should_exit = True
 
 
 @app.command(help="Exibe a versão da ferramenta.")

@@ -148,6 +148,19 @@ class GitLabClient:
         except Exception as exc:  # noqa: BLE001
             raise GitLabError(f"Não foi possível enviar o anexo '{filename}': {exc}") from exc
 
+    def create_note(self, project_id: str, issue_id: int, body: str) -> Any:
+        """Adiciona um comentário (nota) numa Issue/Task, sem alterar o item."""
+        try:
+            project = self.get_project(project_id)
+            issue = project.issues.get(issue_id)
+            return issue.notes.create({"body": body})
+        except GitLabError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise GitLabError(
+                f"Não foi possível comentar na Issue/Task #{issue_id}: {exc}"
+            ) from exc
+
     def create_merge_request(self, project_id: str, **kwargs: Any) -> Any:
         """Cria um Merge Request (Fase 4 — ainda não usado pelo finish-task)."""
         try:

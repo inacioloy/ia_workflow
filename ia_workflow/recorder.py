@@ -381,11 +381,17 @@ def start_recording(
     interval: float = DEFAULT_INTERVAL,
     shot_interval: float = DEFAULT_SHOT_INTERVAL,
     monitor: int = 0,
+    mode: str = "task",
 ) -> dict[str, Any]:
     """Cria a sessão de gravação e inicia o processo em segundo plano.
 
     ``monitor`` segue a convenção do ``mss``: ``0`` = tela virtual (todos os
     monitores); ``1`` = monitor primário; ``2`` = segundo monitor; etc.
+
+    ``mode`` distingue o fluxo que vai encerrar a gravação: ``"task"`` (via
+    ``iaw create --recording`` + ``iaw finish-task``, fecha o work item) ou
+    ``"evidence"`` (via ``iaw add-evidence`` + ``iaw finish-evidence``, apenas
+    comenta na Issue/Task existente).
     """
     if load_session() is not None:
         raise RuntimeError(
@@ -418,6 +424,7 @@ def start_recording(
         "interval": interval,
         "shot_interval": shot_interval,
         "monitor": monitor,
+        "mode": mode,
     }
     SESSION_FILE.write_text(
         json.dumps(session, ensure_ascii=False, indent=2), encoding="utf-8"

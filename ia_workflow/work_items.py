@@ -246,6 +246,44 @@ def finish_work_item(
     return client.update_issue(project_id, iid, **updates)
 
 
+def add_evidence(
+    *,
+    project_id: str,
+    iid: int,
+    summary: str | None = None,
+    attachments: list[str] | None = None,
+) -> Any:
+    """Anexa evidências (resumo + prints) como **comentário** numa Issue/Task existente.
+
+    Diferente de ``finish_work_item``, não altera título/descrição/labels/estado
+    do item — usado pelo fluxo ``iaw add-evidence`` / ``iaw finish-evidence``.
+    """
+    client = GitLabClient()
+
+    partes: list[str] = []
+    if summary and summary.strip():
+        partes.append(summary.strip())
+
+    if attachments:
+        uploaded: list[str] = []
+        for path in attachments:
+            p = Path(path)
+            if not p.is_file():
+                continue
+            try:
+                upload = client.upload_file(project_id, p.name, str(p))
+            except GitLabError:
+                continue
+            md = upload.get("markdown") or f"![{p.name}]({upload.get('url', '')})"
+            if md:
+                uploaded.append(md)
+        if uploaded:
+            partes.append("## Evidências\n" + "\n".join(uploaded))
+
+    body = "\n\n".join(partes).strip() or "Evidências anexadas (sem resumo)."
+    return client.create_note(project_id, iid, body)
+
+
 def list_month_work_items(
     *,
     label: str,

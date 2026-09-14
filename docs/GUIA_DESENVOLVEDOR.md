@@ -556,6 +556,7 @@ Veja a análise completa em [MIGRACAO_SUAP.md](MIGRACAO_SUAP.md).
 | `iaw import-legacy [--dry-run]` | Importa legado para `.iaw/` |
 | `iaw eval <skill\|all>` | Roda evals de qualidade |
 | `iaw install-hooks [--force]` | Instala hook pre-commit de evals |
+| `iaw gui [--browser\|--no-window] [--port <p>]` | Abre a interface gráfica local — ver [docs/GUI.md](GUI.md) |
 | `iaw version` | Exibe a versão |
 
 ---
@@ -571,3 +572,4 @@ Veja a análise completa em [MIGRACAO_SUAP.md](MIGRACAO_SUAP.md).
 | `Playwright não está instalado` | Dependência opcional ausente | `pip install -e '.[browser]'` + `playwright install chromium` |
 | `Skill 'x' não encontrada` | Step usa `skill: x` mas a skill não existe | `iaw skill add x --source <path\|url>` ou remova o `skill:` |
 | `Skill 'x' já existe` | Duplicata em `.iaw/skills/` | use `--overwrite` |
+| `dependências da GUI não instaladas` (`iaw gui`) | `fastapi`/`uvicorn` ausentes | `pip install -e '.[gui]'` — ver [docs/GUI.md](GUI.md) |

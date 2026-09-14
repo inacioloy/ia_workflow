@@ -26,6 +26,7 @@ cd ia_workflow
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e .              # básico
 pip install -e '.[browser]'   # + Playwright (prova visual)
+pip install -e '.[gui]'       # + interface gráfica local (iaw gui)
 ```
 
 ## Uso rápido
@@ -47,6 +48,8 @@ iaw run --workflow bug_fix --issue-id 4512   # orquestra a IA (indicando a taref
 iaw run --workflow bug_fix --issue-id 4512 --log   # idem, com log de execução da IA
 iaw run --workflow bug_fix --issue-id 4512 --create-mr   # idem, abrindo MR ao final
 iaw finish-task                # resumo + relatório (+ MR com --create-mr)
+
+iaw gui                        # interface gráfica local (janela nativa ou navegador)
 ```
 
 ## Motores de IA suportados
@@ -128,12 +131,14 @@ steps:
 | `iaw import-legacy [--dry-run]` | Centraliza skills/agents do legado em `.iaw/` |
 | `iaw eval <skill\|all>` | Evals de qualidade (Golden Dataset) |
 | `iaw install-hooks` | Hook pre-commit que bloqueia regressão |
+| `iaw gui [--browser\|--no-window] [--port <p>]` | Abre a interface gráfica local (janela nativa ou navegador) |
 | `iaw version` | Exibe a versão |
 
 ## Documentação
 
 | Documento | Conteúdo |
 |-----------|----------|
+| [Interface Gráfica](docs/GUI.md) | ⭐ `iaw gui` — passo a passo de uso (Workflow Dev, Task Manager, Teams, Configurações) |
 | [Entendendo Workflows](docs/WORKFLOWS.md) | ⭐ Formato do YAML, ações, `skill:`/`subagent:`, gates e funcionamento |
 | [Guia do Desenvolvedor](docs/GUIA_DESENVOLVEDOR.md) | ⭐ Uso completo: conceitos, config, workflows, relatório, monitoramento |
 | [Gestão de Tarefas no GitLab](docs/GESTAO_TAREFAS_GITLAB.md) | ⭐ Como usar `iaw create` e `iaw relatorio tasks` (Tasks/Issues e labels) |
@@ -158,6 +163,9 @@ ia_workflow/                 # repositório da ferramenta
 │   ├── recorder.py          # gravação de janelas + screenshots (iaw create --recording)
 │   ├── publish.py           # finish-task (resumo + relatório; MR opcional)
 │   ├── reports.py           # relatório mensal
+│   ├── teams_client.py      # integração Microsoft Teams (Microsoft Graph)
+│   ├── api.py               # backend FastAPI da interface gráfica (iaw gui)
+│   ├── gui/                 # frontend estático da interface gráfica (HTML/CSS/JS)
 │   └── engines/             # Pi Coding (RPC), Aider e Antigravity (subprocess/CLI)
 └── docs/                    # documentação
 

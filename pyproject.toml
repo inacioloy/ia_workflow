@@ -36,6 +36,17 @@ dependencies = [
 # Playwright é instalado sob demanda (fase 4), para não pesar na instalação base.
 browser = ["playwright>=1.40.0"]
 notify = ["plyer>=2.1.0"]
+teams = ["msal>=1.28.0", "requests>=2.31.0"]
+# Interface gráfica local (`iaw gui`): servidor FastAPI + janela nativa (pywebview),
+# com fallback automático para o navegador padrão quando não há backend de janela
+# disponível (ex.: Linux sem GTK/Qt instalado).
+gui = [
+    "fastapi>=0.110.0",
+    "uvicorn>=0.29.0",
+    "pywebview>=4.4.0",
+    "msal>=1.28.0",
+    "requests>=2.31.0",
+]
 
 [project.scripts]
 iaw = "ia_workflow.cli:app"

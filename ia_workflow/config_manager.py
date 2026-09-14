@@ -43,6 +43,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "recording_shot_interval": 30,  # segundos entre screenshots
     "recording_summary_model": "gemini-3.8-flash-high",  # modelo rápido p/ resumo por visão
     "recording_monitor": 0,  # 0 = todos os monitores; 1 = primário; 2 = segundo; ...
+    # Integração com Microsoft Teams (iaw teams).
+    "teams_client_id": "",
+    "teams_tenant_id": "organizations",
+    "teams_timezone": "America/Sao_Paulo",
 }
 
 

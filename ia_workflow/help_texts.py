@@ -20,7 +20,8 @@ COMMAND_HELP: dict[str, dict] = {
             "Chaves: gitlab_url, gitlab_token, gitlab_project, default_engine, "
             "default_model, default_agent, dev_name, relatorio_path, "
             "auto_write_files, skill_repo, context_max_chars, "
-            "context_max_file_chars."
+            "context_max_file_chars, recording_shot_interval, recording_monitor, "
+            "teams_client_id, teams_tenant_id, teams_timezone."
         ),
         "exemplos": [
             "iaw config set default_engine antigravity",
@@ -68,6 +69,46 @@ COMMAND_HELP: dict[str, dict] = {
             "iaw create --task --title \"Corrigir N+1 nos diários\"",
             "iaw create --task --demanda --title \"Nova tela de relatórios\"",
             "iaw create --issue --title \"Erro 500 ao salvar boletim\"",
+        ],
+    },
+    "add-evidence": {
+        "resumo": "Inicia a gravação de evidências para anexar a uma Issue/Task já existente.",
+        "detalhe": (
+            "Valida que a Issue/Task informada existe e inicia a mesma gravação "
+            "(janelas + screenshots) usada por `iaw create --recording`, mas sem "
+            "criar nem alterar o item. Encerre com `iaw finish-evidence`."
+        ),
+        "exemplos": [
+            "iaw add-evidence --issue 4512",
+            "iaw add-evidence --issue 4512 --monitor 1 --shot-interval 15",
+        ],
+    },
+    "finish-evidence": {
+        "resumo": "Encerra a gravação de evidências e comenta na Issue/Task.",
+        "detalhe": (
+            "Encerra a gravação iniciada por `iaw add-evidence`, sugere um resumo "
+            "a partir dos screenshots/janelas, pergunta quais anexar (até 5) e "
+            "posta tudo como **comentário** na Issue/Task — sem fechar o item nem "
+            "mudar título/labels."
+        ),
+        "exemplos": ["iaw finish-evidence"],
+    },
+    "teams": {
+        "resumo": "Integração com Microsoft Teams (reuniões via Microsoft Graph).",
+        "detalhe": (
+            "login: autentica via device code (MSAL) e testa a conexão.\n"
+            "meetings: lista as reuniões da agenda nos próximos N dias (--days).\n"
+            "schedule: agenda uma reunião do Teams (--subject, --date, --time, "
+            "--duration, --attendees, --message), notificando os participantes "
+            "por e-mail.\n"
+            "Requer um App Registration no Azure AD (client público, permissões "
+            "Calendars.ReadWrite/OnlineMeetings.ReadWrite/User.Read) configurado "
+            "em `iaw config set teams_client_id <app-id>`."
+        ),
+        "exemplos": [
+            "iaw teams login",
+            "iaw teams meetings --days 14",
+            "iaw teams schedule --subject \"Alinhamento\" --date 2026-09-20 --time 14:00 --attendees fulano@empresa.com,ciclana@empresa.com",
         ],
     },
     "relatorio": {
@@ -126,7 +167,10 @@ COMMAND_HELP: dict[str, dict] = {
         "detalhe": (
             "Gera o git diff, pede resumo executivo à IA e registra a atividade "
             "no relatório mensal. Por padrão **não** abre Merge Request; use "
-            "--create-mr para abrir. Limpa o .iaw_workspace/ ao final."
+            "--create-mr para abrir. Limpa o .iaw_workspace/ ao final.\n"
+            "Se houver uma gravação ativa de `iaw create --recording`, encerra "
+            "essa gravação em vez do fluxo normal. Para gravações de "
+            "`iaw add-evidence`, use `iaw finish-evidence`."
         ),
         "exemplos": [
             "iaw finish-task",
@@ -194,6 +238,23 @@ COMMAND_HELP: dict[str, dict] = {
         "resumo": "Exibe a versão da ferramenta.",
         "detalhe": "Mostra a versão instalada do ia_workflow.",
         "exemplos": ["iaw version"],
+    },
+    "gui": {
+        "resumo": "Abre a interface gráfica local (janela nativa ou navegador).",
+        "detalhe": (
+            "Sobe o backend local (FastAPI) e abre a interface com Workflow Dev "
+            "(criar/finalizar task e evidência), Ferramentas (gerenciador de tasks "
+            "+ Microsoft Teams) e Configurações. Por padrão tenta abrir uma janela "
+            "nativa (pywebview); se não estiver instalado/disponível, cai para o "
+            "navegador padrão automaticamente. Requer `pip install -e '.\\[gui]'`.\n"
+            "--browser força o navegador; --no-window só sobe o servidor (Ctrl+C "
+            "para encerrar)."
+        ),
+        "exemplos": [
+            "iaw gui",
+            "iaw gui --browser",
+            "iaw gui --port 9000 --no-window",
+        ],
     },
 }
 
