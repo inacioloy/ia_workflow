@@ -200,17 +200,27 @@ COMMAND_HELP: dict[str, dict] = {
     "skill": {
         "resumo": "Gerencia as skills do projeto (.iaw/skills/).",
         "detalhe": (
-            "list: lista as skills instaladas.\n"
+            "list: lista as skills instaladas (mostra habilitada/desabilitada e score dos evals).\n"
             "create: cria uma nova skill em branco para editar.\n"
             "add: instala uma skill de uma fonte central (caminho local ou URL Git).\n"
-            "update: atualiza as skills instaladas a partir da fonte.\n"
-            "Para mapear uma skill num workflow, use `skill: <nome>` no step."
+            "update \\[nome]: atualiza uma skill (ou todas) a partir da fonte — com trava de "
+            "qualidade: se a skill tiver golden dataset (.iaw/evals/<nome>/), só aplica a "
+            "atualização se o score do eval da nova versão for >= ao baseline atual; senão "
+            "fica bloqueada e a versão local é mantida.\n"
+            "enable/disable <nome>: habilita/desabilita uma skill — desabilitada, o runner "
+            "ignora e usa a skill padrão em vez dela.\n"
+            "history <nome>: mostra o histórico de atualizações (autor + score + se foi aplicada).\n"
+            "Para mapear uma skill num workflow, use `skill: <nome>` no step. Também dá pra "
+            "gerenciar tudo isso (toggle, atualizar, ver histórico) pela seção Skills da `iaw gui`."
         ),
         "exemplos": [
             "iaw skill list",
             "iaw skill create frontend-suap --description \"Design system do SUAP\"",
             "iaw skill add django-security --source https://github.com/sua-org/ia-skills.git",
             "iaw skill update",
+            "iaw skill update django-security",
+            "iaw skill disable django-security",
+            "iaw skill history django-security",
         ],
     },
     "import-legacy": {

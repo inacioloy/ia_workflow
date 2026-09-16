@@ -187,10 +187,29 @@ input[type="range"] { padding: 4px 0; }
 .toast { background-color: #1F2937; color: white; padding: 12px 24px; border-radius: var(--radius-card); box-shadow: var(--shadow-md); animation: slideLeft 0.3s ease; min-width: 250px; font-size: 14px; }
 .toast.success { border-left: 4px solid var(--success); }
 .toast.error { border-left: 4px solid var(--danger); }
+.toast-link { color: #93C5FD; font-size: 13px; display: inline-block; margin-top: 4px; }
+.toast-link:hover { text-decoration: underline; }
 
 /* Screenshots */
 .screenshot-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 12px; }
 .screenshot-grid img { width: 100%; border-radius: 4px; border: 1px solid var(--border-color); object-fit: cover; aspect-ratio: 16 / 9; }
+
+/* Skills */
+.skill-row { gap: 24px; flex-wrap: wrap; align-items: flex-start; }
+.skill-info { flex: 1; min-width: 220px; }
+.skill-actions { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
+
+.switch { position: relative; display: inline-block; width: 40px; height: 22px; flex-shrink: 0; }
+.switch input { opacity: 0; width: 0; height: 0; }
+.switch-slider { position: absolute; cursor: pointer; inset: 0; background-color: var(--border-color); border-radius: 22px; transition: background-color 0.15s; }
+.switch-slider::before { content: ""; position: absolute; height: 16px; width: 16px; left: 3px; bottom: 3px; background-color: white; border-radius: 50%; transition: transform 0.15s; }
+.switch input:checked + .switch-slider { background-color: var(--success); }
+.switch input:checked + .switch-slider::before { transform: translateX(18px); }
+.switch input:focus-visible + .switch-slider { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+/* Relatórios */
+.relatorio-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 16px; align-items: start; }
+.relatorio-filters .form-group { margin-bottom: 0; }
 
 /* Ferramentas — Microsoft Teams */
 .device-code-box { margin-top: 16px; padding: 16px; background-color: var(--bg-color); border: 1px dashed var(--border-color); border-radius: var(--radius-card); }
@@ -204,6 +223,11 @@ input[type="range"] { padding: 4px 0; }
 .search-bar input { border: none; box-shadow: none; padding: 14px 0; font-size: 15px; flex: 1; background: transparent; color: var(--text-main); }
 .search-bar input:focus { outline: none; box-shadow: none; }
 .grid-list { display: flex; flex-direction: column; gap: 12px; }
+.filter-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { padding: 6px 14px; border-radius: var(--radius-badge); border: 1px solid var(--border-color); background: var(--card-bg); color: var(--text-muted); font-size: 12px; font-weight: 500; cursor: pointer; transition: background-color 0.15s, border-color 0.15s, color 0.15s; }
+.chip:hover { background-color: var(--bg-color); }
+.chip.active { background-color: var(--nav-active-bg); border-color: var(--primary); color: var(--primary); }
+.doc-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .result-card { padding: 16px; background: var(--card-bg); border: 1px solid var(--border-color); border-radius: var(--radius-card); cursor: pointer; transition: box-shadow 0.2s, border-color 0.2s; }
 .result-card:hover { box-shadow: var(--shadow-sm); border-color: var(--primary); }
 .result-card h4 { color: var(--primary); margin-bottom: 4px; font-size: 14px; }
@@ -235,9 +259,10 @@ mark { background-color: var(--mark-bg); color: var(--mark-fg); border-radius: 2
 .markdown-body a:hover { text-decoration: underline; }
 .markdown-body blockquote { border-left: 4px solid var(--primary); padding: 8px 16px; margin: 16px 0; background: var(--blockquote-bg); border-radius: 0 var(--radius-card) var(--radius-card) 0; }
 .markdown-body hr { border: none; border-top: 1px solid var(--border-color); margin: 24px 0; }
-.markdown-body table { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
-.markdown-body th, .markdown-body td { padding: 8px 12px; border: 1px solid var(--border-color); text-align: left; }
-.markdown-body th { background-color: var(--card-header-bg); font-weight: 600; }
+.markdown-body table { display: block; overflow-x: auto; width: 100%; max-width: 100%; border-collapse: collapse; margin-bottom: 16px; }
+.markdown-body th, .markdown-body td { padding: 8px 12px; border: 1px solid var(--border-color); text-align: left; color: var(--text-main); }
+.markdown-body th { background-color: var(--card-header-bg); font-weight: 600; color: var(--text-heading); white-space: nowrap; }
+.markdown-body tr:nth-child(even) td { background-color: var(--card-header-bg); }
 
 /* Animations */
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }

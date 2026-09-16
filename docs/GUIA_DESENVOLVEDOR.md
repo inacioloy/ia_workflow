@@ -403,6 +403,22 @@ A fonte central pode ser configurada uma vez:
 iaw config set skill_repo https://github.com/sua-org/ia-skills.git
 ```
 
+**Trava de qualidade no `update`:** se a skill tiver golden dataset em
+`.iaw/evals/<nome>/`, `iaw skill update` roda o eval da nova versão antes de
+aplicar — só atualiza se o score for **maior ou igual** ao baseline atual;
+caso contrário a atualização é bloqueada e a versão local é mantida. Sem
+golden dataset não há como medir, então aplica direto. Toda tentativa
+(aplicada ou bloqueada) fica registrada, com autor (do `git log` da fonte) e
+score, em `iaw skill history <nome>`.
+
+**Habilitar/desabilitar:** `iaw skill disable <nome>` faz o runner parar de
+usar essa skill (cai na skill padrão) sem precisar desinstalá-la — útil para
+testar uma skill nova com calma antes de valer para o time, ou desativar uma
+que está causando problema. `iaw skill enable <nome>` reverte.
+
+Tudo isso (toggle, atualizar, ver histórico) também está disponível na seção
+**Skills** da `iaw gui` — ver [docs/GUI.md](GUI.md).
+
 **Como mapear a skill num workflow:** abra o YAML e informe o nome no step:
 
 ```yaml
@@ -553,7 +569,7 @@ Veja a análise completa em [MIGRACAO_SUAP.md](MIGRACAO_SUAP.md).
 | `iaw finish-task [--create-mr]` | Resumo + relatório (+ MR) |
 | `iaw cancel-recording [--yes]` | Cancela a gravação ativa sem enviar nada ao GitLab (descarta screenshots) — use se o finish travar/der erro |
 | `iaw status` | Acompanha execuções |
-| `iaw skill list/create/add/update` | Gerencia skills (criar, instalar, atualizar) |
+| `iaw skill list/create/add/update/enable/disable/history` | Gerencia skills (criar, instalar, atualizar com trava de qualidade via evals, habilitar/desabilitar, ver histórico) |
 | `iaw import-legacy [--dry-run]` | Importa legado para `.iaw/` |
 | `iaw eval <skill\|all>` | Roda evals de qualidade |
 | `iaw install-hooks [--force]` | Instala hook pre-commit de evals |

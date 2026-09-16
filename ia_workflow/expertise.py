@@ -33,6 +33,7 @@ class Expertise:
     body: str
     fallback: bool = False
     requested: str = ""
+    disabled: bool = False
 
 
 def strip_frontmatter(text: str) -> str:
@@ -68,12 +69,14 @@ def load_agent(iaw_dir: Path, name: str) -> str | None:
     return None
 
 
-def _fallback(iaw_dir: Path, requested: str) -> Expertise:
-    """Resolve a skill padrão (ou o perfil embutido) quando a indicada não existe."""
+def _fallback(iaw_dir: Path, requested: str, *, disabled: bool = False) -> Expertise:
+    """Resolve a skill padrão (ou o perfil embutido) quando a indicada não existe/está desabilitada."""
     default = load_skill(iaw_dir, "default")
     if default:
-        return Expertise("default", default, fallback=True, requested=requested)
-    return Expertise("default", DEFAULT_EXPERTISE_BODY, fallback=True, requested=requested)
+        return Expertise("default", default, fallback=True, requested=requested, disabled=disabled)
+    return Expertise(
+        "default", DEFAULT_EXPERTISE_BODY, fallback=True, requested=requested, disabled=disabled
+    )
 
 
 def resolve_expertise(
@@ -91,6 +94,10 @@ def resolve_expertise(
     - Se nenhum for indicado, retorna corpo vazio (sem especialista).
     """
     if skill:
+        from . import skills as skills_mod  # import tardio: evita ciclo desnecessário no topo
+
+        if not skills_mod.is_enabled(iaw_dir, skill):
+            return _fallback(iaw_dir, skill, disabled=True)
         body = load_skill(iaw_dir, skill)
         if body:
             return Expertise(skill, body)

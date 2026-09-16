@@ -83,7 +83,12 @@ def _step_prompt(step: Step, iaw_dir: Path) -> str:
     )
     if exp.body:
         aviso = ""
-        if exp.fallback:
+        if exp.fallback and exp.disabled:
+            aviso = (
+                f"⚠ A skill '{exp.requested}' está desabilitada (`iaw skill enable {exp.requested}` "
+                f"para reativar); usando a skill padrão '{exp.label}'.\n\n"
+            )
+        elif exp.fallback:
             aviso = (
                 f"⚠ A skill/agent '{exp.requested}' não foi encontrada; "
                 f"usando a skill padrão '{exp.label}'.\n\n"

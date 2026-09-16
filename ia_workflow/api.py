@@ -19,8 +19,11 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from . import ai_summary
 from . import config_manager as cfg
+from . import project
 from . import recorder
+from . import skills as skills_mod
 from . import teams_client
 from . import work_items
 from .gitlab_client import GitLabClient, GitLabError
@@ -91,6 +94,10 @@ class TeamsMeetingCreate(BaseModel):
     duration: int = 30
     attendees: list[str] = []
     message: str = ""
+
+
+class SkillUpdateRequest(BaseModel):
+    source: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -196,6 +203,49 @@ async def list_tasks(
     }
 
 
+@app.get("/api/relatorio/tasks")
+async def relatorio_tasks(
+    label: str | None = Query(None, description="Mês do relatório (ex: SET/2026)"),
+    project_id: str | None = Query(None),
+    incluir_abertos: bool = Query(False),
+):
+    """Relatório mensal (fechados por categoria + abertos), igual ao `iaw relatorio tasks`."""
+    month_label = (label or work_items.current_month_label()).strip().upper()
+    try:
+        resultado = work_items.list_month_work_items(
+            label=month_label, project_id=project_id, include_open=incluir_abertos
+        )
+    except GitLabError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    grouped = work_items.group_month_items(resultado["items"])
+
+    def _serialize_list(lista):
+        out = []
+        for item, categoria, papel, status in lista:
+            data = _serialize_item(item)
+            data["categoria"] = categoria
+            data["papel"] = papel
+            data["status"] = status
+            out.append(data)
+        return out
+
+    fechados = {cat: _serialize_list(lista) for cat, lista in grouped["fechados"].items()}
+    abertos = _serialize_list(grouped["abertos"]) if incluir_abertos else []
+    total = sum(len(v) for v in fechados.values()) + len(abertos)
+
+    return {
+        "label": month_label,
+        "username": resultado["username"],
+        "fechados": fechados,
+        "abertos": abertos,
+        "total": total,
+        "pgd_text": work_items.build_pgd_text(
+            grouped["fechados"], grouped["abertos"], include_open=incluir_abertos
+        ),
+    }
+
+
 @app.post("/api/tasks")
 async def create_task(body: TaskCreate):
     """Cria um work item (Task ou Issue) no GitLab."""
@@ -246,7 +296,14 @@ async def finish_task(iid: int, body: TaskFinish):
 
     if session and session.get("iid") == iid:
         project_id = session["project_id"]
-        recorder.stop_recording(session)
+        activity = recorder.stop_recording(session)
+
+        title, summary = body.title, body.summary
+        if not (title or "").strip() and not (summary or "").strip():
+            shots_for_summary = recorder.list_screenshots(session)
+            title, summary = await asyncio.to_thread(
+                ai_summary.suggest_title_and_summary, activity, shots_for_summary
+            )
 
         attachments: list[str] = []
         if body.attach_screenshots:
@@ -258,8 +315,8 @@ async def finish_task(iid: int, body: TaskFinish):
             item = work_items.finish_work_item(
                 project_id=project_id,
                 iid=iid,
-                title=body.title,
-                description=body.summary,
+                title=title or None,
+                description=summary or None,
                 attachments=attachments or None,
                 close=True,
             )
@@ -335,7 +392,14 @@ async def finish_evidence(iid: int, body: EvidenceFinish):
             status_code=400, detail="Nenhuma gravação ativa para este item."
         )
 
-    recorder.stop_recording(session)
+    activity = recorder.stop_recording(session)
+
+    summary = body.summary
+    if not (summary or "").strip():
+        shots_for_summary = recorder.list_screenshots(session)
+        _, summary = await asyncio.to_thread(
+            ai_summary.suggest_title_and_summary, activity, shots_for_summary
+        )
 
     attachments: list[str] = []
     if body.attach_screenshots:
@@ -343,18 +407,20 @@ async def finish_evidence(iid: int, body: EvidenceFinish):
             session, max_shots=body.max_attachments
         )
 
+    project_id = session["project_id"]
     try:
         work_items.add_evidence(
-            project_id=session["project_id"],
+            project_id=project_id,
             iid=iid,
-            summary=body.summary,
+            summary=summary,
             attachments=attachments or None,
         )
+        item = GitLabClient().get_issue(project_id, iid)
     except GitLabError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     recorder.clear_session(session)
-    return {"ok": True, "iid": iid}
+    return {"ok": True, "iid": iid, "web_url": getattr(item, "web_url", "")}
 
 
 # ---------------------------------------------------------------------------
@@ -390,6 +456,24 @@ async def cancel_recording():
         raise HTTPException(status_code=404, detail="Nenhuma gravação ativa.")
     recorder.cancel_recording(session)
     return {"ok": True}
+
+
+@app.get("/api/recording/suggest")
+async def suggest_recording_summary():
+    """Sugere (melhor esforço, por IA) título e resumo a partir da gravação
+    ativa — sem pará-la. Usado pelo botão "Sugerir com IA" no modal de
+    finalizar; pode demorar (chama o motor de IA), então roda em thread
+    separada para não travar o servidor local."""
+    session = recorder.load_session()
+    if session is None:
+        raise HTTPException(status_code=404, detail="Nenhuma gravação ativa.")
+
+    activity = recorder.read_activity_log(session)
+    shots = recorder.list_screenshots(session)
+    title, summary = await asyncio.to_thread(
+        ai_summary.suggest_title_and_summary, activity, shots
+    )
+    return {"title": title, "summary": summary}
 
 
 @app.get("/api/recording/screenshots")
@@ -572,6 +656,60 @@ async def create_teams_meeting(body: TeamsMeetingCreate):
 
 
 # ---------------------------------------------------------------------------
+# Skills
+# ---------------------------------------------------------------------------
+# Como .iaw/ é por projeto, estes endpoints operam no diretório em que o
+# `iaw gui` foi iniciado — mesma convenção do `iaw skill` na CLI.
+def _serialize_skill(s: "skills_mod.SkillInfo") -> dict[str, Any]:
+    return {
+        "name": s.name,
+        "description": s.description,
+        "enabled": s.enabled,
+        "baseline": s.baseline,
+        "has_evals": s.has_evals,
+    }
+
+
+@app.get("/api/skills")
+async def list_skills():
+    """Lista as skills do projeto atual (.iaw/skills/), com estado e score."""
+    return [_serialize_skill(s) for s in skills_mod.list_skills(project.IAW_DIR)]
+
+
+@app.post("/api/skills/{name}/enable")
+async def enable_skill(name: str):
+    skills_mod.set_enabled(project.IAW_DIR, name, True)
+    return {"ok": True, "name": name, "enabled": True}
+
+
+@app.post("/api/skills/{name}/disable")
+async def disable_skill(name: str):
+    skills_mod.set_enabled(project.IAW_DIR, name, False)
+    return {"ok": True, "name": name, "enabled": False}
+
+
+@app.get("/api/skills/{name}/history")
+async def skill_history(name: str):
+    """Histórico de atualizações (aplicadas/bloqueadas), mais recente por último."""
+    return skills_mod.load_history(project.IAW_DIR, name)
+
+
+@app.post("/api/skills/{name}/update")
+async def update_skill(name: str, body: SkillUpdateRequest):
+    """Atualiza uma skill a partir da fonte central, com trava de qualidade
+    (só aplica se o score do eval da nova versão for >= ao baseline atual).
+
+    Pode chamar o motor de IA (evals) e demorar — roda em thread separada
+    para não travar o servidor local enquanto espera.
+    """
+    try:
+        result = await asyncio.to_thread(skills_mod.update_skill_gated, name, source=body.source)
+    except (ValueError, FileNotFoundError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return result
+
+
+# ---------------------------------------------------------------------------
 # Documentação (Ajuda)
 # ---------------------------------------------------------------------------
 def _doc_title(path: Path) -> str:
@@ -586,6 +724,24 @@ def _doc_title(path: Path) -> str:
     return path.stem.replace("_", " ").title()
 
 
+# Categorias por documento, para o filtro da aba Ajuda — mantido aqui (não
+# como frontmatter nos .md) porque os docs também são lidos fora da GUI
+# (README, GitHub). "Configuração" = artigo explica como configurar algo;
+# "Ferramentas" = explica como usar uma ferramenta do dia a dia (task
+# manager, reuniões, relatórios...); "Conceitos" = arquitetura/fundamentos.
+DOC_CATEGORIES: dict[str, list[str]] = {
+    "GUI.md": ["Ferramentas", "Configuração"],
+    "GESTAO_TAREFAS_GITLAB.md": ["Ferramentas"],
+    "EVALS.md": ["Ferramentas"],
+    "GUIA_DESENVOLVEDOR.md": ["Conceitos", "Configuração"],
+    "WORKFLOWS.md": ["Conceitos"],
+    "exemplos_fluxos_dev.md": ["Conceitos", "Ferramentas"],
+    "PLANO.md": ["Conceitos"],
+    "MIGRACAO_SUAP.md": ["Conceitos"],
+    "SPEC_DRIVEN_DEVELOPMENT.md": ["Conceitos"],
+}
+
+
 @app.get("/api/docs")
 async def list_docs():
     """Lista todos os documentos disponíveis na pasta docs/."""
@@ -597,6 +753,7 @@ async def list_docs():
             "filename": p.name,
             "title": _doc_title(p),
             "size": p.stat().st_size,
+            "categories": DOC_CATEGORIES.get(p.name, ["Conceitos"]),
         }
         for p in docs
     ]

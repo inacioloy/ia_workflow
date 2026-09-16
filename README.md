@@ -128,7 +128,7 @@ steps:
 | `iaw finish-task` | Atualiza o relatório (com `--create-mr`, abre o MR); encerra a gravação de `iaw create --recording` (resumo por visão via Gemini/agy) |
 | `iaw cancel-recording [--yes]` | Cancela a gravação ativa sem enviar nada ao GitLab (descarta screenshots) — use se o finish travar/der erro |
 | `iaw status` | Acompanha execuções |
-| `iaw skill list/create/add/update` | Gerencia skills (criar, instalar, atualizar) |
+| `iaw skill list/create/add/update/enable/disable/history` | Gerencia skills (criar, instalar, atualizar com trava de qualidade via evals, habilitar/desabilitar, ver histórico de versões) |
 | `iaw import-legacy [--dry-run]` | Centraliza skills/agents do legado em `.iaw/` |
 | `iaw eval <skill\|all>` | Evals de qualidade (Golden Dataset) |
 | `iaw install-hooks` | Hook pre-commit que bloqueia regressão |
@@ -139,11 +139,12 @@ steps:
 
 | Documento | Conteúdo |
 |-----------|----------|
-| [Interface Gráfica](docs/GUI.md) | ⭐ `iaw gui` — passo a passo de uso (Workflow Dev, Task Manager, Teams, Configurações) |
+| [Interface Gráfica](docs/GUI.md) | ⭐ `iaw gui` — passo a passo de uso (Workflow Dev, Task Manager, Relatórios, Skills, Teams, Configurações) |
 | [Entendendo Workflows](docs/WORKFLOWS.md) | ⭐ Formato do YAML, ações, `skill:`/`subagent:`, gates e funcionamento |
 | [Guia do Desenvolvedor](docs/GUIA_DESENVOLVEDOR.md) | ⭐ Uso completo: conceitos, config, workflows, relatório, monitoramento |
 | [Gestão de Tarefas no GitLab](docs/GESTAO_TAREFAS_GITLAB.md) | ⭐ Como usar `iaw create` e `iaw relatorio tasks` (Tasks/Issues e labels) |
 | [Exemplos de Fluxos Dev](docs/exemplos_fluxos_dev.md) | Passo a passo no SUAP (bug e nova funcionalidade) + como chamar o `iaw` |
+| [Spec-Driven Development](docs/SPEC_DRIVEN_DEVELOPMENT.md) | Pesquisa: fluxo/artefatos de SDD, RFCs por projeto vs. feature, AGENTS.md, e como isso se compara ao `iaw` hoje |
 | [Plano de Implementação](docs/PLANO.md) | Fases, decisões e arquitetura |
 | [Migração do SUAP](docs/MIGRACAO_SUAP.md) | Análise das pastas legadas → `.iaw/` |
 | [Evals](docs/EVALS.md) | Como testar skills/agents (Golden Dataset) |

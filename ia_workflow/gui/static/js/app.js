@@ -37,6 +37,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById(targetId).classList.add('active');
 
     if (targetId === 'tools-section') { loadTasks(); loadTeamsStatus(); }
+    if (targetId === 'skills-section') loadSkills();
     if (targetId === 'settings-section') loadConfig();
     if (targetId === 'help-section') loadDocsList();
   }
@@ -95,16 +96,30 @@ document.addEventListener('DOMContentLoaded', () => {
   // =====================================================================
   // Toasts
   // =====================================================================
-  window.showToast = function (message, type = 'success') {
+  window.showToast = function (message, type = 'success', url = null) {
     const container = document.getElementById('toast-container');
     const toast = document.createElement('div');
     toast.className = `toast ${type}`;
-    toast.innerText = message;
+    if (url) {
+      const span = document.createElement('span');
+      span.innerText = message;
+      const link = document.createElement('a');
+      link.href = url;
+      link.target = '_blank';
+      link.className = 'toast-link';
+      link.innerText = 'Abrir no GitLab ↗';
+      toast.appendChild(span);
+      toast.appendChild(document.createElement('br'));
+      toast.appendChild(link);
+    } else {
+      toast.innerText = message;
+    }
     container.appendChild(toast);
+    const duration = url ? 8000 : 3000;
     setTimeout(() => {
       toast.style.animation = 'slideOut 0.3s forwards';
       setTimeout(() => toast.remove(), 300);
-    }, 3000);
+    }, duration);
   };
 
   // =====================================================================
@@ -156,8 +171,8 @@ document.addEventListener('DOMContentLoaded', () => {
       monitor: parseInt(document.getElementById('evidence-monitor').value),
     };
     try {
-      await api('POST', '/api/evidence/start', data);
-      showToast('Gravação de evidências iniciada!');
+      const result = await api('POST', '/api/evidence/start', data);
+      showToast('Gravação de evidências iniciada!', 'success', result.web_url);
       closeModal(document.getElementById('modal-new-evidence'));
       checkRecordingStatus();
     } catch (err) { showToast(err.message, 'error'); }
@@ -182,8 +197,8 @@ document.addEventListener('DOMContentLoaded', () => {
       monitor: parseInt(document.getElementById('task-monitor').value),
     };
     try {
-      await api('POST', '/api/tasks', data);
-      showToast('Task criada com sucesso!');
+      const result = await api('POST', '/api/tasks', data);
+      showToast('Task criada com sucesso!', 'success', result.web_url);
       closeModal(document.getElementById('modal-new-task'));
       checkRecordingStatus();
     } catch (err) { showToast(err.message, 'error'); }
@@ -324,6 +339,28 @@ document.addEventListener('DOMContentLoaded', () => {
     finishMaxAttachGroup.classList.toggle('hidden', !e.target.checked);
   });
 
+  document.getElementById('btn-suggest-ai').addEventListener('click', async (e) => {
+    const btn = e.target;
+    btn.disabled = true;
+    const originalLabel = btn.innerText;
+    btn.innerText = 'Gerando... (até 1 min)';
+    try {
+      const result = await api('GET', '/api/recording/suggest');
+      if (!result.title && !result.summary) {
+        showToast('Não foi possível gerar uma sugestão agora — preencha manualmente.', 'error');
+      } else {
+        if (result.title) document.getElementById('finish-title').value = result.title;
+        if (result.summary) document.getElementById('finish-summary').value = result.summary;
+        showToast('Sugestão gerada — revise antes de finalizar.');
+      }
+    } catch (err) {
+      showToast('Erro ao gerar sugestão: ' + err.message, 'error');
+    } finally {
+      btn.disabled = false;
+      btn.innerText = originalLabel;
+    }
+  });
+
   formFinishTask.addEventListener('submit', async (e) => {
     e.preventDefault();
     const action = formFinishTask.getAttribute('data-action');
@@ -337,12 +374,22 @@ document.addEventListener('DOMContentLoaded', () => {
       max_attachments: parseInt(document.getElementById('finish-max-attach').value),
     };
 
+    const submitBtn = document.getElementById('btn-submit-finish');
+    const originalLabel = submitBtn.innerText;
+    submitBtn.disabled = true;
+    submitBtn.innerText = (data.title || data.summary) ? 'Finalizando...' : 'Finalizando (gerando resumo por IA)...';
+
     try {
-      await api('POST', url, data);
-      showToast('Finalizado com sucesso!');
+      const result = await api('POST', url, data);
+      showToast('Finalizado com sucesso!', 'success', result.web_url);
       closeModal(document.getElementById('modal-finish-task'));
       checkRecordingStatus();
-    } catch (err) { showToast(err.message, 'error'); }
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.innerText = originalLabel;
+    }
   });
 
   // =====================================================================
@@ -422,6 +469,194 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btn-refresh-tasks').addEventListener('click', loadTasks);
   document.getElementById('task-month-filter').addEventListener('change', loadTasks);
   document.getElementById('task-status-filter').addEventListener('change', loadTasks);
+
+  // =====================================================================
+  // Section: Relatórios
+  // =====================================================================
+  const RELATORIO_GRUPOS = [
+    { key: 'task geral', label: '✅ Task geral' },
+    { key: 'erro', label: '🐞 Erros (issues)' },
+    { key: 'demanda', label: '📦 Demandas' },
+  ];
+  let lastPgdText = '';
+
+  function renderRelatorioGrupo(titulo, items) {
+    if (!items || items.length === 0) return '';
+    const rows = items.map(t => `
+      <tr data-url="${escapeHtml(t.web_url || '')}">
+        <td>#${t.iid}</td>
+        <td>${escapeHtml(t.title)}</td>
+        <td>${escapeHtml(t.papel || '')}</td>
+        <td>${escapeHtml(t.status || '')}</td>
+      </tr>
+    `).join('');
+    return `
+      <h4 class="mt-4 mb-2">${titulo} <span class="badge">${items.length}</span></h4>
+      <table class="table">
+        <thead><tr><th>#ID</th><th>Título</th><th>Papel</th><th>Status</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    `;
+  }
+
+  async function gerarRelatorio() {
+    const label = document.getElementById('relatorio-label').value.trim() || null;
+    const projectId = document.getElementById('relatorio-project').value.trim() || null;
+    const incluirAbertos = document.getElementById('relatorio-incluir-abertos').checked;
+
+    const params = new URLSearchParams();
+    if (label) params.append('label', label);
+    if (projectId) params.append('project_id', projectId);
+    params.append('incluir_abertos', incluirAbertos ? 'true' : 'false');
+
+    const btn = document.getElementById('btn-gerar-relatorio');
+    btn.disabled = true;
+    btn.innerText = 'Gerando...';
+    try {
+      const data = await api('GET', `/api/relatorio/tasks?${params.toString()}`);
+      lastPgdText = data.pgd_text || '';
+
+      document.getElementById('relatorio-title').innerText = `Relatório ${data.label} — ${data.username}`;
+      document.getElementById('relatorio-total').innerText = `${data.total} work item(s) encontrado(s).`;
+
+      let html = RELATORIO_GRUPOS.map(g => renderRelatorioGrupo(g.label, data.fechados[g.key])).join('');
+      if (incluirAbertos) html += renderRelatorioGrupo('🔄 Em execução', data.abertos);
+      if (!html) html = '<p class="text-muted">Nenhum work item encontrado para esse mês.</p>';
+
+      const groups = document.getElementById('relatorio-groups');
+      groups.innerHTML = html;
+      groups.querySelectorAll('tr[data-url]').forEach(tr => {
+        const url = tr.getAttribute('data-url');
+        if (url) {
+          tr.style.cursor = 'pointer';
+          tr.addEventListener('click', () => window.open(url, '_blank'));
+        }
+      });
+
+      document.getElementById('relatorio-empty-state').classList.add('hidden');
+      document.getElementById('relatorio-results').classList.remove('hidden');
+    } catch (e) {
+      showToast('Erro ao gerar relatório: ' + e.message, 'error');
+    } finally {
+      btn.disabled = false;
+      btn.innerText = 'Gerar Relatório';
+    }
+  }
+
+  document.getElementById('btn-gerar-relatorio').addEventListener('click', gerarRelatorio);
+
+  document.getElementById('btn-copy-pgd').addEventListener('click', () => {
+    if (!lastPgdText) { showToast('Gere o relatório primeiro.', 'error'); return; }
+    navigator.clipboard?.writeText(lastPgdText).then(
+      () => showToast('Formato PGD copiado!'),
+      () => showToast('Não foi possível copiar automaticamente.', 'error')
+    );
+  });
+
+  // =====================================================================
+  // Section: Skills
+  // =====================================================================
+  const skillsList = document.getElementById('skills-list');
+  const skillsEmptyState = document.getElementById('skills-empty-state');
+
+  function skillBaselineBadge(s) {
+    if (!s.has_evals) return '<span class="badge">sem evals</span>';
+    if (s.baseline == null) return '<span class="badge warning">evals sem baseline</span>';
+    return `<span class="badge success">score: ${s.baseline.toFixed(1)}</span>`;
+  }
+
+  async function loadSkills() {
+    try {
+      const list = await api('GET', '/api/skills');
+      skillsList.innerHTML = '';
+      skillsEmptyState.classList.toggle('hidden', list.length > 0);
+
+      list.forEach(s => {
+        const card = document.createElement('div');
+        card.className = 'card';
+        card.innerHTML = `
+          <div class="card-body flex-between skill-row">
+            <div class="skill-info">
+              <div class="flex-between" style="justify-content:flex-start; gap:10px;">
+                <h3 class="m-0">${escapeHtml(s.name)}</h3>
+                ${skillBaselineBadge(s)}
+              </div>
+              <p class="text-muted mt-2">${escapeHtml(s.description || 'Sem descrição.')}</p>
+            </div>
+            <div class="skill-actions">
+              <label class="switch" title="${s.enabled ? 'Habilitada — usada pelos workflows' : 'Desabilitada — runner ignora e usa a skill padrão'}">
+                <input type="checkbox" class="skill-toggle" ${s.enabled ? 'checked' : ''}>
+                <span class="switch-slider"></span>
+              </label>
+              <button class="btn btn-outline btn-sm btn-skill-history">Histórico</button>
+              <button class="btn btn-primary btn-sm btn-skill-update">Atualizar</button>
+            </div>
+          </div>
+        `;
+
+        card.querySelector('.skill-toggle').addEventListener('change', async (e) => {
+          const enabled = e.target.checked;
+          try {
+            await api('POST', `/api/skills/${encodeURIComponent(s.name)}/${enabled ? 'enable' : 'disable'}`, {});
+            showToast(`Skill '${s.name}' ${enabled ? 'habilitada' : 'desabilitada'}.`);
+          } catch (err) {
+            e.target.checked = !enabled;
+            showToast(err.message, 'error');
+          }
+        });
+
+        card.querySelector('.btn-skill-history').addEventListener('click', () => openSkillHistory(s.name));
+
+        card.querySelector('.btn-skill-update').addEventListener('click', async (e) => {
+          const btn = e.target;
+          btn.disabled = true;
+          btn.innerText = 'Atualizando...';
+          try {
+            const result = await api('POST', `/api/skills/${encodeURIComponent(s.name)}/update`, {});
+            if (result.applied) {
+              showToast(`'${s.name}' atualizada (score: ${result.score != null ? result.score.toFixed(1) : '—'}).`);
+            } else {
+              showToast(result.reason || 'Atualização bloqueada pela trava de qualidade.', 'error');
+            }
+            loadSkills();
+          } catch (err) {
+            showToast(err.message, 'error');
+          } finally {
+            btn.disabled = false;
+            btn.innerText = 'Atualizar';
+          }
+        });
+
+        skillsList.appendChild(card);
+      });
+    } catch (e) { showToast('Erro ao carregar skills: ' + e.message, 'error'); }
+  }
+
+  document.getElementById('btn-refresh-skills').addEventListener('click', loadSkills);
+
+  async function openSkillHistory(name) {
+    document.getElementById('skill-history-title').innerText = `Histórico — ${name}`;
+    const tbody = document.querySelector('#skill-history-table tbody');
+    tbody.innerHTML = '';
+    try {
+      const entries = await api('GET', `/api/skills/${encodeURIComponent(name)}/history`);
+      document.getElementById('skill-history-empty').classList.toggle('hidden', entries.length > 0);
+      document.getElementById('skill-history-table').classList.toggle('hidden', entries.length === 0);
+      entries.slice().reverse().forEach(e => {
+        const tr = document.createElement('tr');
+        const score = e.score != null ? e.score.toFixed(1) : '—';
+        const baseline = e.baseline != null ? e.baseline.toFixed(1) : '—';
+        const aplicada = e.applied
+          ? '<span class="badge success">✓ sim</span>'
+          : '<span class="badge danger">✗ bloqueada</span>';
+        tr.innerHTML = `<td>${escapeHtml(e.date || '')}</td><td>${escapeHtml(e.author || '')}</td><td>${score}</td><td>${baseline}</td><td>${aplicada}</td>`;
+        tbody.appendChild(tr);
+      });
+    } catch (err) {
+      showToast('Erro ao carregar histórico: ' + err.message, 'error');
+    }
+    openModal('modal-skill-history');
+  }
 
   // =====================================================================
   // Section: Configurações
@@ -637,24 +872,59 @@ document.addEventListener('DOMContentLoaded', () => {
 
   let helpSearchTimeout;
 
+  const CATEGORY_BADGE_CLASS = {
+    'Configuração': 'primary',
+    'Ferramentas': 'warning',
+    'Conceitos': '',
+  };
+
+  let allDocs = [];
+  let activeCategory = '';
+
+  function renderDocsGrid() {
+    helpDocsGrid.innerHTML = '';
+    const filtered = activeCategory
+      ? allDocs.filter(d => (d.categories || []).includes(activeCategory))
+      : allDocs;
+
+    if (filtered.length === 0) {
+      helpDocsGrid.innerHTML = '<p class="text-muted">Nenhum documento nessa categoria.</p>';
+      return;
+    }
+
+    filtered.forEach(doc => {
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.style.cursor = 'pointer';
+      const kb = Math.round(doc.size / 1024);
+      const badges = (doc.categories || []).map(c =>
+        `<span class="badge ${CATEGORY_BADGE_CLASS[c] || ''}">${escapeHtml(c)}</span>`
+      ).join(' ');
+      card.innerHTML = `
+        <div class="card-body">
+          <h3>${escapeHtml(doc.title)}</h3>
+          <p class="text-muted">${escapeHtml(doc.filename)} &bull; ${kb} KB</p>
+          <div class="doc-badges">${badges}</div>
+        </div>
+      `;
+      card.addEventListener('click', () => openDoc(doc.filename, doc.title));
+      helpDocsGrid.appendChild(card);
+    });
+  }
+
+  document.querySelectorAll('#help-category-filters .chip').forEach(chip => {
+    chip.addEventListener('click', () => {
+      document.querySelectorAll('#help-category-filters .chip').forEach(c => c.classList.remove('active'));
+      chip.classList.add('active');
+      activeCategory = chip.getAttribute('data-category') || '';
+      renderDocsGrid();
+    });
+  });
+
   async function loadDocsList() {
     try {
-      const docs = await api('GET', '/api/docs');
-      helpDocsGrid.innerHTML = '';
-      docs.forEach(doc => {
-        const card = document.createElement('div');
-        card.className = 'card';
-        card.style.cursor = 'pointer';
-        const kb = Math.round(doc.size / 1024);
-        card.innerHTML = `
-          <div class="card-body">
-            <h3>${escapeHtml(doc.title)}</h3>
-            <p class="text-muted">${escapeHtml(doc.filename)} &bull; ${kb} KB</p>
-          </div>
-        `;
-        card.addEventListener('click', () => openDoc(doc.filename, doc.title));
-        helpDocsGrid.appendChild(card);
-      });
+      allDocs = await api('GET', '/api/docs');
+      renderDocsGrid();
     } catch (e) { console.error('Error loading docs list', e); }
   }
 
@@ -698,11 +968,56 @@ document.addEventListener('DOMContentLoaded', () => {
     html = html.replace(/(<li>[\s\S]*?<\/li>)(\s*<li>)/g, '$1$2');
     html = html.replace(/((?:<li>.*<\/li>\s*)+)/g, '<ul>$1</ul>');
 
-    // Paragraphs
+    // Tables (GFM): header row + separator row (---|:--:|--:) + data rows.
+    // Roda antes do wrap de parágrafos, já que uma tabela vira um único
+    // bloco separado por linha simples (sem linha em branco entre as linhas).
+    function splitRow(line) {
+      let l = line.trim();
+      if (l.startsWith('|')) l = l.slice(1);
+      if (l.endsWith('|')) l = l.slice(0, -1);
+      return l.split('|').map(c => c.trim());
+    }
+
+    function renderTable(block) {
+      const lines = block.split('\n').filter(l => l.trim() !== '');
+      if (lines.length < 2 || !lines[0].includes('|') || !lines[1].includes('|')) return null;
+
+      const sepCells = splitRow(lines[1]);
+      const isSeparator = sepCells.length > 0 && sepCells.every(c => /^:?-{1,}:?$/.test(c));
+      if (!isSeparator) return null;
+
+      const align = sepCells.map(c => {
+        const left = c.startsWith(':');
+        const right = c.endsWith(':');
+        if (left && right) return 'center';
+        if (right) return 'right';
+        if (left) return 'left';
+        return '';
+      });
+
+      const header = splitRow(lines[0]);
+      const rows = lines.slice(2).map(splitRow);
+      const styleFor = (i) => (align[i] ? ` style="text-align:${align[i]}"` : '');
+
+      let out = '<table><thead><tr>';
+      header.forEach((h, i) => { out += `<th${styleFor(i)}>${h}</th>`; });
+      out += '</tr></thead><tbody>';
+      rows.forEach(r => {
+        out += '<tr>';
+        header.forEach((_, i) => { out += `<td${styleFor(i)}>${r[i] || ''}</td>`; });
+        out += '</tr>';
+      });
+      out += '</tbody></table>';
+      return out;
+    }
+
+    // Paragraphs (e tabelas)
     html = html.split('\n\n').map(p => {
       const trimmed = p.trim();
       if (!trimmed) return '';
       if (/^<(h[1-6]|pre|ul|ol|blockquote|hr|table|div)/.test(trimmed)) return trimmed;
+      const table = renderTable(trimmed);
+      if (table) return table;
       return `<p>${trimmed}</p>`;
     }).join('\n');
 

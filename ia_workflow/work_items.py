@@ -366,3 +366,54 @@ def list_month_work_items(
         abertos.sort(key=lambda t: getattr(t[0], "iid", 0), reverse=True)
 
     return {"items": fechados + abertos, "username": username}
+
+
+def group_month_items(
+    items: list[tuple[Any, str, str, str]],
+) -> dict[str, Any]:
+    """Divide os itens de :func:`list_month_work_items` em fechados (por
+    categoria) e abertos — mesma lógica usada por `iaw relatorio tasks` e
+    pela API da GUI, num só lugar."""
+    fechados: dict[str, list[tuple[Any, str, str, str]]] = {
+        CATEGORIA_TASK_GERAL: [],
+        CATEGORIA_ERRO: [],
+        CATEGORIA_DEMANDA: [],
+    }
+    abertos: list[tuple[Any, str, str, str]] = []
+    for item, categoria, papel, status in items:
+        if status == STATUS_EXECUCAO:
+            abertos.append((item, categoria, papel, status))
+        else:
+            fechados.setdefault(categoria, []).append((item, categoria, papel, status))
+    return {"fechados": fechados, "abertos": abertos}
+
+
+def build_pgd_text(
+    fechados: dict[str, list[tuple[Any, str, str, str]]],
+    abertos: list[tuple[Any, str, str, str]],
+    *,
+    include_open: bool = False,
+) -> str:
+    """Monta o texto puro (título - link, por seção) para colar em text area (PGD)."""
+    secoes = [
+        ("Task geral", fechados.get(CATEGORIA_TASK_GERAL, [])),
+        ("Erros", fechados.get(CATEGORIA_ERRO, [])),
+        ("Demandas", fechados.get(CATEGORIA_DEMANDA, [])),
+    ]
+    if include_open:
+        secoes.append(("Em execução", abertos))
+
+    linhas: list[str] = []
+    for nome, lista in secoes:
+        if not lista:
+            continue
+        linhas.append(f"{nome}:")
+        for item, _categoria, _papel, _status in lista:
+            titulo = (getattr(item, "title", "") or "").strip()
+            link = getattr(item, "web_url", "") or ""
+            entry = f"- {titulo}"
+            if link:
+                entry += f" - {link}"
+            linhas.append(entry)
+        linhas.append("")
+    return "\n".join(linhas).strip()

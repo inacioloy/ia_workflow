@@ -482,6 +482,14 @@ def start_recording(
     return session
 
 
+def read_activity_log(session: dict[str, Any]) -> str:
+    """Lê o log de atividades da sessão **sem** parar a gravação (o processo
+    em segundo plano escreve nele de forma incremental) — usado para prévias
+    de resumo (ex.: botão "Sugerir com IA" na GUI, antes de finalizar)."""
+    log_path = Path(session.get("session_dir", "")) / "activity.log"
+    return log_path.read_text(encoding="utf-8").strip() if log_path.is_file() else ""
+
+
 def stop_recording(session: dict[str, Any]) -> str:
     """Para a gravação e retorna o texto do log de atividades."""
     session_dir = Path(session["session_dir"])

@@ -7,7 +7,6 @@ comando de ajuda detalhada (`iaw help [comando]`).
 from __future__ import annotations
 
 import json
-import re
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -17,6 +16,7 @@ from rich.prompt import Confirm, Prompt
 from rich.table import Table
 
 from . import __version__
+from . import ai_summary
 from . import analyzer
 from . import config_manager as cfg
 from . import evals
@@ -33,7 +33,7 @@ from . import state
 from . import teams_client
 from . import work_items
 from . import workspace
-from .engines import available_engines, build_engine, get_engine
+from .engines import available_engines
 from .gitlab_client import GitLabClient, GitLabError
 from .workflow_parser import WorkflowError, available_workflows
 
@@ -142,7 +142,44 @@ def skill_list() -> None:
         return
     for s in skills:
         desc = s.description[:80] + "..." if len(s.description) > 80 else s.description
-        console.print(f"[cyan]{s.name}[/cyan] — {desc}")
+        status = "[green]● habilitada[/green]" if s.enabled else "[dim]○ desabilitada[/dim]"
+        score = f" — score: {s.baseline:.1f}" if s.baseline is not None else (
+            " — sem evals" if not s.has_evals else ""
+        )
+        console.print(f"[cyan]{s.name}[/cyan] {status}{score} — {desc}")
+
+
+@skill_app.command("enable", help="Habilita uma skill (volta a ficar disponível para o motor de IA).")
+def skill_enable(name: str) -> None:
+    skills_mod.set_enabled(project.IAW_DIR, name, True)
+    console.print(f"[green]✓[/green] Skill '[cyan]{name}[/cyan]' habilitada.")
+
+
+@skill_app.command("disable", help="Desabilita uma skill (o runner deixa de usá-la, cai na skill padrão).")
+def skill_disable(name: str) -> None:
+    skills_mod.set_enabled(project.IAW_DIR, name, False)
+    console.print(f"[yellow]○[/yellow] Skill '[cyan]{name}[/cyan]' desabilitada.")
+
+
+@skill_app.command("history", help="Mostra o histórico de versões aplicadas/bloqueadas de uma skill.")
+def skill_history(name: str) -> None:
+    entries = skills_mod.load_history(project.IAW_DIR, name)
+    if not entries:
+        console.print(f"Nenhum histórico registrado para a skill '[cyan]{name}[/cyan]' ainda.")
+        console.print("O histórico é gravado a cada `iaw skill update`.")
+        return
+    table = Table(title=f"Histórico — {name}")
+    table.add_column("Data")
+    table.add_column("Autor")
+    table.add_column("Score")
+    table.add_column("Baseline anterior")
+    table.add_column("Aplicada?")
+    for e in reversed(entries):
+        score = f"{e['score']:.1f}" if e.get("score") is not None else "—"
+        baseline = f"{e['baseline']:.1f}" if e.get("baseline") is not None else "—"
+        aplicada = "[green]✓ sim[/green]" if e.get("applied") else "[red]✗ bloqueada[/red]"
+        table.add_row(e.get("date", ""), e.get("author", ""), score, baseline, aplicada)
+    console.print(table)
 
 
 @skill_app.command("create", help="Cria uma nova skill em branco em .iaw/skills/<nome>/SKILL.md.")
@@ -176,17 +213,49 @@ def skill_add(
         raise typer.Exit(code=1) from exc
 
 
-@skill_app.command("update", help="Atualiza as skills instaladas a partir da fonte central.")
+@skill_app.command(
+    "update",
+    help="Atualiza skills a partir da fonte central (com trava de qualidade via evals).",
+)
 def skill_update(
+    name: str = typer.Argument(
+        None, help="Nome da skill a atualizar; sem informar, atualiza todas as instaladas."
+    ),
     source: str = typer.Option(None, "--source", help="Caminho ou URL Git da fonte de skills."),
 ) -> None:
-    """Atualiza as skills instaladas a partir da fonte central."""
+    """Atualiza uma ou todas as skills a partir da fonte central.
+
+    Se a skill tiver golden dataset (`.iaw/evals/<nome>/`), a atualização só é
+    aplicada se o score do eval da nova versão for >= ao baseline atual —
+    senão fica bloqueada e a versão local é mantida. Registra o histórico
+    (autor + score) em cada tentativa; veja com `iaw skill history <nome>`.
+    """
     try:
-        updated = skills_mod.update_skills(source=source)
-        console.print(f"[green]✓[/green] {len(updated)} skill(s) atualizada(s).")
+        if name:
+            result = skills_mod.update_skill_gated(name, source=source)
+            results = [{**result, "name": name}]
+        else:
+            results = skills_mod.update_skills(source=source)
     except ValueError as exc:
         console.print(f"[red]Erro:[/red] {exc}")
         raise typer.Exit(code=1) from exc
+    except FileNotFoundError as exc:
+        console.print(f"[red]Erro:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    if not results:
+        console.print("Nenhuma skill instalada para atualizar.")
+        return
+
+    for r in results:
+        score = f"{r['score']:.1f}" if r.get("score") is not None else "—"
+        if r["applied"]:
+            console.print(f"[green]✓[/green] {r['name']} — atualizada (score: {score}, autor: {r.get('author', '')})")
+        else:
+            console.print(f"[yellow]✗[/yellow] {r['name']} — {r.get('reason', 'não atualizada')}")
+
+    aplicadas = sum(1 for r in results if r["applied"])
+    console.print(f"\n[bold]{aplicadas}/{len(results)}[/bold] skill(s) atualizada(s).")
 
 
 # --------------------------------------------------------------------------- #
@@ -564,41 +633,13 @@ def relatorio_tasks(
         console.print(msg)
         return
 
-    fechados: dict[str, list] = {
-        work_items.CATEGORIA_TASK_GERAL: [],
-        work_items.CATEGORIA_ERRO: [],
-        work_items.CATEGORIA_DEMANDA: [],
-    }
-    abertos = []
-    for item, categoria, papel, status in items:
-        if status == work_items.STATUS_EXECUCAO:
-            abertos.append((item, categoria, papel, status))
-        else:
-            fechados.setdefault(categoria, []).append((item, categoria, papel, status))
+    grouped = work_items.group_month_items(items)
+    fechados = grouped["fechados"]
+    abertos = grouped["abertos"]
 
     if pgd:
-        secoes_pgd = [
-            ("Task geral", fechados[work_items.CATEGORIA_TASK_GERAL]),
-            ("Erros", fechados[work_items.CATEGORIA_ERRO]),
-            ("Demandas", fechados[work_items.CATEGORIA_DEMANDA]),
-        ]
-        if incluir_abertos:
-            secoes_pgd.append(("Em execução", abertos))
-
-        linhas: list[str] = []
-        for nome, lista in secoes_pgd:
-            if not lista:
-                continue
-            linhas.append(f"{nome}:")
-            for item, _categoria, _papel, _status in lista:
-                titulo = (getattr(item, "title", "") or "").strip()
-                link = getattr(item, "web_url", "") or ""
-                entry = f"- {titulo}"
-                if link:
-                    entry += f" - {link}"
-                linhas.append(entry)
-            linhas.append("")
-        console.print("\n".join(linhas).strip(), markup=False)
+        texto = work_items.build_pgd_text(fechados, abertos, include_open=incluir_abertos)
+        console.print(texto, markup=False)
         return
 
     icons = {
@@ -804,124 +845,21 @@ def run(
     raise typer.Exit(code=exit_code)
 
 
-def _clean_summary(text: str) -> str:
-    """Limpa o resumo: remove prefixos markdown e limita o tamanho."""
-    text = (text or "").strip()
-    text = re.sub(
-        r"^(\*\*)?(resumo|summary)(\*\*)?\s*[:：]\s*",
-        "",
-        text,
-        flags=re.IGNORECASE,
-    ).strip()
-    text = re.sub(r"^[#>*\-_\s]+", "", text).strip()
-    if len(text) > 400:
-        text = text[:400].rsplit(" ", 1)[0].rstrip(" ,;:.") + "…"
-    return text
-
-
-def _clean_title(text: str) -> str:
-    """Limpa o título sugerido: remove prefixos markdown e limita o tamanho."""
-    text = (text or "").strip()
-    text = re.sub(
-        r"^(\*\*)?(t[ií]tulo|title)(\*\*)?\s*[:：]\s*",
-        "",
-        text,
-        flags=re.IGNORECASE,
-    ).strip()
-    text = re.sub(r"^[#>*\-_\s]+", "", text).strip()
-    text = text.strip('\"\'`')
-    if len(text) > 120:
-        text = text[:120].rsplit(" ", 1)[0].rstrip(" ,;:.") + "…"
-    return text
-
-
-def _parse_title_summary(output: str) -> tuple[str, str]:
-    """Extrai ``(título, resumo)`` de uma resposta ``TÍTULO: ... RESUMO: ...``.
-
-    Se o modelo não seguir o formato pedido, o texto inteiro é tratado como
-    resumo (e o título fica vazio, mantendo o título atual do work item).
-    """
-    text = (output or "").strip()
-    title_re = re.compile(
-        r"(?:^|\n)\s*(?:\*\*)?\s*(?:t[ií]tulo|title)\s*(?:\*\*)?\s*[:：]\s*"
-        r"(.+?)(?=\n\s*(?:\*\*)?\s*(?:resumo|summary)\s*(?:\*\*)?\s*[:：]|\Z)",
-        re.IGNORECASE | re.DOTALL,
-    )
-    summary_re = re.compile(
-        r"(?:^|\n)\s*(?:\*\*)?\s*(?:resumo|summary)\s*(?:\*\*)?\s*[:：]\s*(.+)",
-        re.IGNORECASE | re.DOTALL,
-    )
-    title = ""
-    m = title_re.search(text)
-    if m:
-        title = _clean_title(m.group(1))
-    s = summary_re.search(text)
-    summary = _clean_summary(s.group(1)) if s else _clean_summary(text)
-    return title, summary
-
-
 def _suggest_title_and_summary(activity: str, shots: list[str]) -> tuple[str, str]:
-    """Sugere ``(título, resumo)`` a partir dos screenshots (visão) ou do texto.
-
-    Inclui timeout de 60 s e captura de ``Ctrl+C`` para nunca travar o
-    encerramento da tarefa.
+    """Wrapper interativo de :func:`ai_summary.suggest_title_and_summary` para a
+    CLI: imprime o progresso no console e permite cancelar com Ctrl+C (a versão
+    compartilhada, usada também pela API da GUI, não depende de console/terminal).
     """
     try:
-        if shots:
-            try:
-                engine = get_engine(
-                    "antigravity",
-                    model=cfg.get("recording_summary_model") or None,
-                    skip_permissions=cfg.get("antigravity_skip_permissions", True),
-                )
-                paths = "\n".join(f"- {p}" for p in shots)
-                prompt = (
-                    "Abra cada screenshot abaixo com a ferramenta view_file e produza:\n"
-                    "1) um TÍTULO curto (máximo 10 palavras) que resuma a tarefa realizada;\n"
-                    "2) um RESUMO impessoal e curto, em pt-BR, no máximo 3 frases curtas, "
-                    "no estilo 'Foi feito X. Foi implementado Y. Foi encaminhado Z.'.\n"
-                    "Não use primeira pessoa ('eu', 'você'), não descreva as imagens, "
-                    "não repita títulos de janela. Seja direto e objetivo.\n\n"
-                    "Responda EXATAMENTE neste formato:\n"
-                    "TÍTULO: <título curto>\n"
-                    "RESUMO: <resumo>\n\n"
-                    "Screenshots em ordem cronológica:\n"
-                    f"{paths}\n\n"
-                    "Janelas ativas (contexto auxiliar):\n"
-                    f"{activity or '(sem registro)'}"
-                )
-                console.print(
-                    "[dim]Gerando título e resumo a partir dos screenshots (agy/Gemini)...[/dim]"
-                )
-                console.print("[dim](Ctrl+C para pular e digitar manualmente)[/dim]")
-                result = engine.generate(prompt, timeout=60)
-                if result.success and result.output.strip():
-                    return _parse_title_summary(result.output)
-            except Exception:  # noqa: BLE001 — falha na visão não deve travar o encerramento
-                pass
-
-        try:
-            engine = build_engine()
-            prompt = (
-                "Com base no histórico de janelas ativas abaixo, produza:\n"
-                "1) um TÍTULO curto (máximo 10 palavras) para a tarefa;\n"
-                "2) um RESUMO em até 3 frases curtas, em pt-BR, de forma IMPESSOAL, "
-                "no estilo 'Foi feito X. Foi implementado Y. Foi encaminhado Z.'\n\n"
-                "Responda EXATAMENTE neste formato:\n"
-                "TÍTULO: <título curto>\n"
-                "RESUMO: <resumo>\n\n"
-                + (activity or "(sem registro de atividades)")
-            )
-            result = engine.generate(prompt, timeout=60)
-            if result.success and result.output.strip():
-                return _parse_title_summary(result.output)
-        except Exception:  # noqa: BLE001 — motor indisponível não deve travar o encerramento
-            pass
+        console.print("[dim](Ctrl+C para pular e digitar manualmente)[/dim]")
+        return ai_summary.suggest_title_and_summary(
+            activity, shots, on_progress=lambda msg: console.print(f"[dim]{msg}[/dim]")
+        )
     except KeyboardInterrupt:
         console.print(
             "\n[yellow]Geração de resumo cancelada (Ctrl+C). Insira manualmente.[/yellow]"
         )
-    return "", ""
+        return "", ""
 
 
 def _finish_recording(session: dict, skip_ai: bool = False) -> None:

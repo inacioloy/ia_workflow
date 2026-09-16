@@ -20,6 +20,12 @@
         <a href="#" class="nav-item" data-target="tools-section">
           <span class="icon">🛠️</span> Ferramentas
         </a>
+        <a href="#" class="nav-item" data-target="relatorio-section">
+          <span class="icon">📊</span> Relatórios
+        </a>
+        <a href="#" class="nav-item" data-target="skills-section">
+          <span class="icon">🧠</span> Skills
+        </a>
         <a href="#" class="nav-item" data-target="settings-section">
           <span class="icon">⚙️</span> Configurações
         </a>
@@ -177,6 +183,70 @@
         </div>
       </section>
 
+      <!-- Section: Relatórios -->
+      <section id="relatorio-section" class="section">
+        <header class="section-header">
+          <h1>Relatórios</h1>
+          <p class="text-muted">Relatório mensal de tasks/issues (autor ou responsável), igual ao <code>iaw relatorio tasks</code>.</p>
+        </header>
+
+        <div class="card">
+          <div class="card-body">
+            <div class="relatorio-filters">
+              <div class="form-group">
+                <label for="relatorio-label">Mês (ex: SET/2026)</label>
+                <input type="text" id="relatorio-label" class="form-control" placeholder="mês atual">
+              </div>
+              <div class="form-group">
+                <label for="relatorio-project">Projeto (opcional)</label>
+                <input type="text" id="relatorio-project" class="form-control" placeholder="padrão configurado">
+              </div>
+              <div class="form-group checkbox-group" style="align-self: end; margin-bottom: 16px;">
+                <input type="checkbox" id="relatorio-incluir-abertos">
+                <label for="relatorio-incluir-abertos">Incluir abertos (em execução)</label>
+              </div>
+              <div class="form-group" style="align-self: end; margin-bottom: 16px;">
+                <button id="btn-gerar-relatorio" class="btn btn-primary">Gerar Relatório</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="relatorio-empty-state" class="empty-state">
+          <p>Escolha o mês (ou deixe em branco para o atual) e clique em Gerar Relatório.</p>
+        </div>
+
+        <div id="relatorio-results" class="hidden">
+          <div class="card">
+            <div class="card-header flex-between">
+              <h3 id="relatorio-title" class="m-0">Relatório</h3>
+              <button id="btn-copy-pgd" class="btn btn-outline btn-sm">Copiar formato PGD</button>
+            </div>
+            <div class="card-body">
+              <p id="relatorio-total" class="text-muted mb-2"></p>
+              <div id="relatorio-groups"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section: Skills -->
+      <section id="skills-section" class="section">
+        <header class="section-header flex-between">
+          <div>
+            <h1>Skills</h1>
+            <p class="text-muted">Especialistas usados pelos workflows (<code>.iaw/skills/</code> do projeto atual). Habilite/desabilite e acompanhe o histórico de qualidade.</p>
+          </div>
+          <button id="btn-refresh-skills" class="btn btn-outline">Atualizar</button>
+        </header>
+
+        <div id="skills-empty-state" class="empty-state hidden">
+          <p>Nenhuma skill encontrada em <code>.iaw/skills/</code> deste projeto.</p>
+        </div>
+
+        <div id="skills-list"></div>
+      </section>
+
       <!-- Section: Configurações -->
       <section id="settings-section" class="section">
         <header class="section-header">
@@ -326,6 +396,12 @@
 
         <div id="help-doc-list">
           <h3 class="mb-2">Documentos Disponíveis</h3>
+          <div class="filter-chips mb-2" id="help-category-filters">
+            <button class="chip active" data-category="">Todos</button>
+            <button class="chip" data-category="Configuração">⚙️ Configuração</button>
+            <button class="chip" data-category="Ferramentas">🛠️ Ferramentas</button>
+            <button class="chip" data-category="Conceitos">📘 Conceitos</button>
+          </div>
           <div class="grid" id="help-docs-grid">
             <!-- Doc cards populated here -->
           </div>
@@ -395,6 +471,29 @@
       <div class="modal-footer">
         <button class="btn btn-outline close-modal">Cancelar</button>
         <button type="submit" form="form-new-task" class="btn btn-primary">Criar</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-skill-history" class="modal">
+    <div class="modal-content" style="max-width: 640px;">
+      <div class="modal-header">
+        <h2 id="skill-history-title">Histórico da skill</h2>
+        <button class="close-modal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <table class="table" id="skill-history-table">
+          <thead>
+            <tr><th>Data</th><th>Autor</th><th>Score</th><th>Baseline anterior</th><th>Aplicada?</th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+        <div id="skill-history-empty" class="empty-state hidden">
+          <p>Nenhuma atualização registrada ainda para esta skill.</p>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline close-modal">Fechar</button>
       </div>
     </div>
   </div>
@@ -486,11 +585,14 @@
           <input type="hidden" id="finish-iid">
           <div class="form-group">
             <label for="finish-title">Título Final</label>
-            <input type="text" id="finish-title" class="form-control">
+            <input type="text" id="finish-title" class="form-control" placeholder="Deixe em branco para manter o atual (ou a IA sugerir, junto do resumo)">
           </div>
           <div class="form-group">
-            <label for="finish-summary">Resumo de Atividades</label>
-            <textarea id="finish-summary" class="form-control" rows="4" placeholder="Opcional. Se vazio, IA irá gerar baseado nas imagens."></textarea>
+            <div class="flex-between">
+              <label for="finish-summary" class="m-0">Resumo de Atividades</label>
+              <button type="button" id="btn-suggest-ai" class="btn btn-outline btn-sm">🤖 Sugerir com IA</button>
+            </div>
+            <textarea id="finish-summary" class="form-control mt-2" rows="4" placeholder="Opcional. Se deixar título e resumo em branco, a IA gera os dois ao finalizar."></textarea>
           </div>
           <div class="form-group checkbox-group">
             <input type="checkbox" id="finish-attach" checked>
@@ -504,7 +606,7 @@
       </div>
       <div class="modal-footer">
         <button class="btn btn-outline close-modal">Cancelar</button>
-        <button type="submit" form="form-finish-task" class="btn btn-success">Finalizar</button>
+        <button type="submit" form="form-finish-task" id="btn-submit-finish" class="btn btn-success">Finalizar</button>
       </div>
     </div>
   </div>
