@@ -274,8 +274,15 @@ mark { background-color: var(--mark-bg); color: var(--mark-fg); border-radius: 2
 .empty-state p { font-size: 15px; }
 
 /* Loading spinner */
-.spinner { display: inline-block; width: 20px; height: 20px; border: 2px solid var(--border-color); border-top-color: var(--primary); border-radius: 50%; animation: spin 0.6s linear infinite; }
+.spinner { display: inline-block; width: 20px; height: 20px; border: 2px solid var(--border-color); border-top-color: var(--primary); border-radius: 50%; animation: spin 0.6s linear infinite; flex-shrink: 0; }
+.spinner.sm { width: 14px; height: 14px; border-width: 2px; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* Status inline da geração por IA (modal de finalizar) */
+.ai-status { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 10px 14px; border-radius: var(--radius-input); font-size: 13px; }
+.ai-status.pending { background-color: var(--nav-active-bg); color: var(--primary); }
+.ai-status.success { background-color: var(--badge-success-bg); color: var(--badge-success-fg); }
+.ai-status.error { background-color: var(--badge-warning-bg); color: var(--badge-warning-fg); }
 
 /* Responsive */
 @media (max-width: 768px) {

@@ -7,13 +7,14 @@ Iniciar com ``iaw gui`` ou ``python -m ia_workflow.api``.
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 import threading
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
@@ -28,6 +29,12 @@ from . import teams_client
 from . import work_items
 from .gitlab_client import GitLabClient, GitLabError
 
+# Sem isso, avisos/erros de módulos como ai_summary (motor de IA indisponível,
+# resposta fora do formato, etc.) não aparecem em lugar nenhum — nem no
+# terminal onde `iaw gui` está rodando. `force=False` (padrão) não sobrescreve
+# uma config de logging que já exista.
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+
 app = FastAPI(title="IA Workflow GUI", version="0.1.0")
 
 app.add_middleware(
@@ -36,6 +43,18 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def _no_cache_static(request: Request, call_next):
+    """Evita cache do frontend (HTML/CSS/JS) — a GUI é atualizada com
+    frequência durante o desenvolvimento e um asset em cache faz parecer que
+    uma correção "não fez nada" quando na verdade o navegador/webview só
+    carregou a versão antiga."""
+    response = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-store, must-revalidate"
+    return response
 
 # ---------------------------------------------------------------------------
 # Diretórios de arquivos estáticos e templates

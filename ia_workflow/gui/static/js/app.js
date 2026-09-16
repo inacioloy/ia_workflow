@@ -125,15 +125,26 @@ document.addEventListener('DOMContentLoaded', () => {
   // =====================================================================
   // API helpers
   // =====================================================================
-  async function api(method, url, body = null) {
-    const opts = { method, headers: { 'Content-Type': 'application/json' } };
-    if (body) opts.body = JSON.stringify(body);
-    const res = await fetch(url, opts);
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || `Erro HTTP ${res.status}`);
+  async function api(method, url, body = null, timeoutMs = 120000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const opts = { method, headers: { 'Content-Type': 'application/json' }, signal: controller.signal };
+      if (body) opts.body = JSON.stringify(body);
+      const res = await fetch(url, opts);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || `Erro HTTP ${res.status}`);
+      }
+      return await res.json();
+    } catch (err) {
+      if (err.name === 'AbortError') {
+        throw new Error('A requisição demorou demais e foi cancelada (servidor local não respondeu). Tente novamente.');
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
     }
-    return res.json();
   }
 
   // =====================================================================
@@ -313,6 +324,8 @@ document.addEventListener('DOMContentLoaded', () => {
       if (data && data.iid) {
         document.getElementById('finish-iid').value = data.iid;
         document.getElementById('finish-title').value = data.title || '';
+        document.getElementById('finish-summary').value = '';
+        setAiStatus(null);
         document.getElementById('form-finish-task').setAttribute('data-action', 'task');
         openModal('modal-finish-task');
       }
@@ -325,6 +338,8 @@ document.addEventListener('DOMContentLoaded', () => {
       if (data && data.iid) {
         document.getElementById('finish-iid').value = data.iid;
         document.getElementById('finish-title').value = data.title || '';
+        document.getElementById('finish-summary').value = '';
+        setAiStatus(null);
         document.getElementById('form-finish-task').setAttribute('data-action', 'evidence');
         openModal('modal-finish-task');
       }
@@ -339,25 +354,54 @@ document.addEventListener('DOMContentLoaded', () => {
     finishMaxAttachGroup.classList.toggle('hidden', !e.target.checked);
   });
 
-  document.getElementById('btn-suggest-ai').addEventListener('click', async (e) => {
-    const btn = e.target;
-    btn.disabled = true;
-    const originalLabel = btn.innerText;
-    btn.innerText = 'Gerando... (até 1 min)';
+  const aiStatusEl = document.getElementById('finish-ai-status');
+  const btnSuggestAi = document.getElementById('btn-suggest-ai');
+  const btnSubmitFinish = document.getElementById('btn-submit-finish');
+
+  function setAiStatus(kind, html) {
+    // kind: 'pending' | 'success' | 'error' | null (null esconde)
+    if (!kind) { aiStatusEl.classList.add('hidden'); aiStatusEl.innerHTML = ''; return; }
+    aiStatusEl.className = `ai-status ${kind}`;
+    aiStatusEl.innerHTML = html;
+  }
+
+  function setFinishModalBusy(busy, { suggestOnly = false } = {}) {
+    btnSuggestAi.disabled = busy;
+    if (!suggestOnly) {
+      btnSubmitFinish.disabled = busy;
+      document.getElementById('finish-title').disabled = busy;
+      document.getElementById('finish-summary').disabled = busy;
+    }
+  }
+
+  btnSuggestAi.addEventListener('click', async () => {
+    setFinishModalBusy(true, { suggestOnly: true });
+    document.getElementById('finish-title').disabled = true;
+    document.getElementById('finish-summary').disabled = true;
+    setAiStatus('pending', '<span class="spinner sm"></span> Gerando sugestão com IA... pode levar até 1 minuto.');
     try {
       const result = await api('GET', '/api/recording/suggest');
-      if (!result.title && !result.summary) {
-        showToast('Não foi possível gerar uma sugestão agora — preencha manualmente.', 'error');
+      const gotTitle = !!result.title;
+      const gotSummary = !!result.summary;
+      if (!gotTitle && !gotSummary) {
+        setAiStatus('error', '⚠️ Não foi possível gerar sugestão agora (motor de IA indisponível ou sem resposta no formato esperado). Preencha manualmente.');
       } else {
-        if (result.title) document.getElementById('finish-title').value = result.title;
-        if (result.summary) document.getElementById('finish-summary').value = result.summary;
-        showToast('Sugestão gerada — revise antes de finalizar.');
+        if (gotTitle) document.getElementById('finish-title').value = result.title;
+        if (gotSummary) document.getElementById('finish-summary').value = result.summary;
+        if (gotTitle && gotSummary) {
+          setAiStatus('success', '✓ Título e resumo preenchidos pela IA — revise antes de finalizar.');
+        } else if (gotSummary) {
+          setAiStatus('success', '✓ Resumo preenchido pela IA. Não deu pra gerar um título — preencha ou deixe em branco (mantém o atual).');
+        } else {
+          setAiStatus('success', '✓ Título preenchido pela IA. Não deu pra gerar um resumo — preencha manualmente se quiser.');
+        }
       }
     } catch (err) {
-      showToast('Erro ao gerar sugestão: ' + err.message, 'error');
+      setAiStatus('error', '⚠️ Erro ao gerar sugestão: ' + escapeHtml(err.message));
     } finally {
-      btn.disabled = false;
-      btn.innerText = originalLabel;
+      setFinishModalBusy(false, { suggestOnly: true });
+      document.getElementById('finish-title').disabled = false;
+      document.getElementById('finish-summary').disabled = false;
     }
   });
 
@@ -374,21 +418,24 @@ document.addEventListener('DOMContentLoaded', () => {
       max_attachments: parseInt(document.getElementById('finish-max-attach').value),
     };
 
-    const submitBtn = document.getElementById('btn-submit-finish');
-    const originalLabel = submitBtn.innerText;
-    submitBtn.disabled = true;
-    submitBtn.innerText = (data.title || data.summary) ? 'Finalizando...' : 'Finalizando (gerando resumo por IA)...';
+    setFinishModalBusy(true);
+    if (!data.title && !data.summary) {
+      setAiStatus('pending', '<span class="spinner sm"></span> Gerando resumo por IA e finalizando... pode levar até 1 minuto.');
+    } else {
+      setAiStatus('pending', '<span class="spinner sm"></span> Finalizando...');
+    }
 
     try {
       const result = await api('POST', url, data);
+      setAiStatus(null);
       showToast('Finalizado com sucesso!', 'success', result.web_url);
       closeModal(document.getElementById('modal-finish-task'));
       checkRecordingStatus();
     } catch (err) {
+      setAiStatus('error', '⚠️ ' + escapeHtml(err.message));
       showToast(err.message, 'error');
     } finally {
-      submitBtn.disabled = false;
-      submitBtn.innerText = originalLabel;
+      setFinishModalBusy(false);
     }
   });
 

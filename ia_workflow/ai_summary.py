@@ -7,11 +7,14 @@ Extraído do `cli.py` para ser reaproveitado tanto pela CLI (`iaw finish-task`,
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import Callable
 
 from . import config_manager as cfg
 from .engines import build_engine, get_engine
+
+logger = logging.getLogger(__name__)
 
 # Tempo máximo (segundos) esperando o motor de IA gerar título/resumo — nunca
 # deve travar o encerramento da tarefa.
@@ -80,14 +83,19 @@ def suggest_title_and_summary(
     *,
     on_progress: Callable[[str], None] | None = None,
 ) -> tuple[str, str]:
-    """Sugere ``(título, resumo)`` a partir dos screenshots (visão) ou do texto.
+    """Sugere ``(título, resumo)`` a partir dos screenshots (visão) e/ou do texto.
 
-    Melhor-esforço: qualquer falha do motor de IA (indisponível, timeout,
-    resposta fora do formato) devolve ``("", "")`` em vez de propagar erro —
-    quem chama decide o que fazer com uma sugestão vazia (ex.: pedir input
-    manual). ``on_progress``, se informado, recebe mensagens de status (ex.:
-    para imprimir no console da CLI); a API da GUI não precisa passar nada.
+    Melhor-esforço, mas tenta preencher os DOIS campos: se a chamada por
+    visão (screenshots) render resumo mas o modelo não seguiu o formato
+    pedido para o título (ou vice-versa), tenta completar o que faltou com a
+    chamada de texto (motor padrão) em vez de desistir assim que a primeira
+    chamada "tiver sucesso" — sucesso da chamada não é o mesmo que ter
+    conseguido extrair os dois campos. Nunca propaga erro (falha vira log +
+    campo vazio); ``on_progress``, se informado, recebe mensagens de status
+    (ex.: para imprimir no console da CLI — a API da GUI não passa nada).
     """
+    title, summary = "", ""
+
     if shots:
         try:
             engine = get_engine(
@@ -103,7 +111,7 @@ def suggest_title_and_summary(
                 "no estilo 'Foi feito X. Foi implementado Y. Foi encaminhado Z.'.\n"
                 "Não use primeira pessoa ('eu', 'você'), não descreva as imagens, "
                 "não repita títulos de janela. Seja direto e objetivo.\n\n"
-                "Responda EXATAMENTE neste formato:\n"
+                "Responda EXATAMENTE neste formato (nada antes nem depois):\n"
                 "TÍTULO: <título curto>\n"
                 "RESUMO: <resumo>\n\n"
                 "Screenshots em ordem cronológica:\n"
@@ -115,26 +123,41 @@ def suggest_title_and_summary(
                 on_progress("Gerando título e resumo a partir dos screenshots (agy/Gemini)...")
             result = engine.generate(prompt, timeout=SUGGEST_TIMEOUT)
             if result.success and result.output.strip():
-                return parse_title_summary(result.output)
+                title, summary = parse_title_summary(result.output)
+            else:
+                logger.warning(
+                    "suggest_title_and_summary: motor de visão (antigravity) não teve "
+                    "sucesso ou devolveu saída vazia (success=%s).", result.success,
+                )
         except Exception:  # noqa: BLE001 — falha na visão não deve travar o encerramento
-            pass
+            logger.exception("suggest_title_and_summary: falha no motor de visão (antigravity)")
 
-    try:
-        engine = build_engine()
-        prompt = (
-            "Com base no histórico de janelas ativas abaixo, produza:\n"
-            "1) um TÍTULO curto (máximo 10 palavras) para a tarefa;\n"
-            "2) um RESUMO em até 3 frases curtas, em pt-BR, de forma IMPESSOAL, "
-            "no estilo 'Foi feito X. Foi implementado Y. Foi encaminhado Z.'\n\n"
-            "Responda EXATAMENTE neste formato:\n"
-            "TÍTULO: <título curto>\n"
-            "RESUMO: <resumo>\n\n"
-            + (activity or "(sem registro de atividades)")
-        )
-        result = engine.generate(prompt, timeout=SUGGEST_TIMEOUT)
-        if result.success and result.output.strip():
-            return parse_title_summary(result.output)
-    except Exception:  # noqa: BLE001 — motor indisponível não deve travar o encerramento
-        pass
+    # Completa o que faltou (ou tenta do zero, se não havia screenshots) com
+    # o motor de texto padrão — só quando algum campo ainda está vazio.
+    if not title or not summary:
+        try:
+            engine = build_engine()
+            prompt = (
+                "Com base no histórico de janelas ativas abaixo, produza:\n"
+                "1) um TÍTULO curto (máximo 10 palavras) para a tarefa;\n"
+                "2) um RESUMO em até 3 frases curtas, em pt-BR, de forma IMPESSOAL, "
+                "no estilo 'Foi feito X. Foi implementado Y. Foi encaminhado Z.'\n\n"
+                "Responda EXATAMENTE neste formato (nada antes nem depois):\n"
+                "TÍTULO: <título curto>\n"
+                "RESUMO: <resumo>\n\n"
+                + (activity or "(sem registro de atividades)")
+            )
+            result = engine.generate(prompt, timeout=SUGGEST_TIMEOUT)
+            if result.success and result.output.strip():
+                fb_title, fb_summary = parse_title_summary(result.output)
+                title = title or fb_title
+                summary = summary or fb_summary
+            else:
+                logger.warning(
+                    "suggest_title_and_summary: motor de texto não teve sucesso ou "
+                    "devolveu saída vazia (success=%s).", result.success,
+                )
+        except Exception:  # noqa: BLE001 — motor indisponível não deve travar o encerramento
+            logger.exception("suggest_title_and_summary: falha no motor de texto")
 
-    return "", ""
+    return title, summary
