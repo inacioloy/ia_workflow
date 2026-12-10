@@ -13,6 +13,7 @@ Exige: ``agy`` no PATH (instalado pelo Antigravity/Gemini CLI). Configure com:
 from __future__ import annotations
 
 import json
+import logging
 import shutil
 import subprocess
 from pathlib import Path
@@ -20,6 +21,8 @@ from typing import Callable, Optional
 
 from .base import AIEngine, EngineResult
 
+
+logger = logging.getLogger(__name__)
 
 class AntigravityEngine(AIEngine):
     name = "antigravity"
@@ -105,6 +108,27 @@ class AntigravityEngine(AIEngine):
                 text=True,
                 timeout=(timeout + 30) if timeout else None,
             )
+            # Modelo configurado que o agy não reconhece mais (ex.: nome antigo
+            # em ``recording_summary_model``): tenta de novo com o modelo padrão
+            # do agy em vez de falhar sempre.
+            if (
+                result.returncode != 0
+                and self.model
+                and "invalid model selection" in (result.stdout or "") + (result.stderr or "")
+            ):
+                logger.warning(
+                    "Antigravity: modelo '%s' não reconhecido pelo agy; usando o modelo padrão. "
+                    "Ajuste a configuração (lista: `agy models`).", self.model,
+                )
+                i = cmd.index("--model")
+                del cmd[i : i + 2]
+                result = subprocess.run(
+                    cmd,
+                    cwd=str(cwd),
+                    capture_output=True,
+                    text=True,
+                    timeout=(timeout + 30) if timeout else None,
+                )
         except subprocess.TimeoutExpired:
             return EngineResult(success=False, error="Timeout ao executar o Antigravity.")
 
