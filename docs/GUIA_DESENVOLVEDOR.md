@@ -77,7 +77,7 @@ O assistente pergunta:
 - **Token do GitLab** (Personal Access Token)
 - **URL do GitLab** (ex.: `https://gitlab.com`)
 - **Projeto padrão** (ex.: `cosinf/suap`)
-- **Motor de IA** (`pi-coding`, `aider` ou `antigravity`)
+- **Motor de IA** (`pi-coding`, `aider`, `antigravity` ou `claude`)
 - **Seu nome** (para o relatório)
 - **Diretório dos relatórios** (padrão: `~/.config/ia_workflow/reports`)
 
@@ -139,6 +139,31 @@ iaw config set antigravity_skip_permissions false
 O motor roda `agy --print --output-format json` no diretório do projeto e usa
 `--add-dir` para que o agente enxergue/edite os arquivos com caminhos absolutos.
 Modelos disponíveis: `agy models`.
+
+### 2.5b Usando o Claude Code como motor (sem API key)
+
+O Claude Code também usa o **CLI oficial** (`claude`), reaproveitando o login
+já feito na máquina (assinatura ou API key configurada no próprio CLI). Para
+configurá-lo:
+
+```bash
+# 1. Garanta que o CLI está no PATH
+which claude
+
+# 2. Aponte o iaw para ele
+iaw config set default_engine claude
+
+# 3. (opcional) escolha o modelo — aceita alias (sonnet, opus, fable) ou nome completo
+iaw config set default_model sonnet
+
+# 4. (opcional) o motor já aprova ferramentas no modo --print (bypassPermissions);
+#    para rodar em modo plano (não edita arquivos), desligue a escrita automática:
+iaw config set auto_write_files false
+```
+
+O motor roda `claude --print --output-format json --permission-mode
+bypassPermissions` no diretório do projeto e usa `--add-dir` para liberar o
+acesso às ferramentas nesse diretório.
 
 ### 2.6 Janela de contexto (engine-agnóstico)
 

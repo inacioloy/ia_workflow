@@ -59,9 +59,13 @@ iaw gui                        # interface gráfica local (janela nativa ou nave
 | **Pi Coding** | RPC/JSONL (`pi --mode rpc`) | `iaw config set default_engine pi-coding` |
 | **Aider** | subprocess (`aider --message`) | `iaw config set default_engine aider` |
 | **Antigravity** | CLI oficial `agy --print` (OAuth, **sem API key**) | `iaw config set default_engine antigravity` |
+| **Claude Code** | CLI oficial `claude --print` (login já feito na máquina, **sem API key**) | `iaw config set default_engine claude` |
 
 Para Antigravity, escolha o modelo com `iaw config set default_model <id>`
 (ex.: `gemini-3.1-pro-high`). Veja os modelos com `agy models`.
+
+Para Claude Code, o modelo é opcional (`iaw config set default_model sonnet`
+— aceita alias como `sonnet`, `opus`, `fable` ou o nome completo do modelo).
 
 **Janela de contexto** (funciona com qualquer motor):
 

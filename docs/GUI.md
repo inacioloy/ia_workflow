@@ -51,8 +51,10 @@ está pronto.
 Na aba **Configurações**, preencha (uma vez):
 
 1. **GitLab** — URL, Personal Access Token e o projeto padrão (`grupo/projeto`).
-2. **Motor de IA** — engine padrão (`pi-coding`, `antigravity`, `aider`) e,
-   opcionalmente, o modelo usado para gerar o resumo de gravações.
+2. **Motor de IA** — engine padrão (`pi-coding`, `antigravity`, `aider`,
+   `claude`) e, opcionalmente, o modelo usado para gerar o resumo de
+   gravações. O motor `claude` usa o CLI `claude` (Claude Code) já
+   autenticado na máquina — não precisa de API key separada.
 3. **Gravação** — intervalo entre screenshots e qual monitor capturar.
 4. **Desenvolvedor** — seu nome e o caminho onde o relatório mensal é salvo.
 5. **Microsoft Teams** *(opcional)* — Client ID/Tenant ID de um App

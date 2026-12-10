@@ -10,6 +10,7 @@ from .base import AIEngine, EngineResult
 from .pi_coding import PiCodingEngine
 from .aider import AiderEngine
 from .antigravity import AntigravityEngine
+from .claude_code import ClaudeCodeEngine
 
 __all__ = [
     "AIEngine",
@@ -17,6 +18,7 @@ __all__ = [
     "PiCodingEngine",
     "AiderEngine",
     "AntigravityEngine",
+    "ClaudeCodeEngine",
     "get_engine",
     "available_engines",
 ]
@@ -29,12 +31,15 @@ ENGINES: dict[str, type[AIEngine]] = {
     "antigravity": AntigravityEngine,
     "agy": AntigravityEngine,
     "antigravity-cli": AntigravityEngine,
+    "claude": ClaudeCodeEngine,
+    "claude-code": ClaudeCodeEngine,
+    "claude_code": ClaudeCodeEngine,
 }
 
 
 def available_engines() -> list[str]:
     """Nomes canônicos dos motores suportados."""
-    return ["pi-coding", "aider", "antigravity"]
+    return ["pi-coding", "aider", "antigravity", "claude"]
 
 
 def get_engine(name: str, **kwargs: object) -> AIEngine:
